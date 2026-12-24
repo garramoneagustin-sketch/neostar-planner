@@ -1,0 +1,700 @@
+import './styles.css';
+import { supabase } from './supabase.js';
+
+/* ------------------------------------------------------------------ */
+/* Constantes                                                          */
+/* ------------------------------------------------------------------ */
+const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const MES3 = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const BRANDS = [['general','Neostar General'],['nissan','Nissan'],['jeep','Jeep / RAM'],['kia','KIA'],['subaru','Subaru'],['suzuki','Suzuki'],['honda','Honda'],['byd','BYD']];
+const STAGES = ['Borrador','Revisión','Producción','Check final','Programado','Publicado'];
+const STAGE_MSG = [
+  'La pieza está en borrador. Todavía falta armarla.',
+  'Lista para que el equipo la revise: aprobala o pedí cambios.',
+  'Diseño y producción en marcha.',
+  'Última revisión de textos, marca y datos antes de programar.',
+  'Cargada y programada en la red.',
+  'Ya está publicada.'
+];
+const FORMATS = { feed: ['Placa','Reel','Carrusel'], story: ['Story'] };
+const CATS = ['Marca','Producto','Oferta','Plan de ahorro','Usados','Postventa','Comunidad','Institucional'];
+const STATUS = { pendiente: 'Pendiente', aprobada: 'Aprobada', cambios: 'Cambios pedidos' };
+const PH = ['#bef24f','#ffd02b','#ffb066','#ff8f6b','#8fd8cc','#bba9ff'];
+const BUCKET = 'planner-media';
+const IC = {
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  right: '<path d="M9 5l7 7-7 7"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 010 12"/>',
+  out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>'
+};
+
+/* ------------------------------------------------------------------ */
+/* Utilidades                                                          */
+/* ------------------------------------------------------------------ */
+const root = document.getElementById('root');
+const $ = s => document.querySelector(s);
+const pad = n => String(n).padStart(2, '0');
+function h(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) {
+    if (c == null || c === false) continue;
+    e.append(c.nodeType ? c : document.createTextNode(c));
+  }
+  return e;
+}
+function icon(n, s) {
+  const e = document.createElement('span');
+  e.className = 'ic';
+  if (s) e.style.cssText = 'width:' + s + 'px;height:' + s + 'px';
+  e.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + IC[n] + '</svg>';
+  return e;
+}
+const now = new Date();
+const ym = (y, m) => y + '-' + pad(m);
+const lblDate = d => { if (!d) return ''; const [, m, dd] = d.split('-'); return dd + '-' + MES3[+m - 1]; };
+const lblTime = t => new Date(t).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const brandName = k => (BRANDS.find(b => b[0] === k) || [, k])[1];
+const hashN = s => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+const imgUrl = path => supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+function toast(msg) {
+  const t = h('div', { role: 'status', style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2b2b30;border:1px solid var(--line);padding:10px 16px;border-radius:10px;z-index:99;max-width:90vw' }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 4500);
+}
+function friendlyError(msg) {
+  if (/failed to fetch|network/i.test(msg || '')) return 'No hay conexión con el servidor. Revisá tu internet y probá de nuevo.';
+  return msg || 'Ocurrió un error. Probá de nuevo.';
+}
+function fail(e, what) {
+  console.error(e);
+  const m = e && e.message ? e.message : '';
+  toast((what || 'No se pudo guardar') + (/row-level security|permission/i.test(m) ? ': tu usuario no tiene permiso para esto.' : '. Probá de nuevo en unos segundos.'));
+}
+function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
+
+/* ------------------------------------------------------------------ */
+/* Estado                                                              */
+/* ------------------------------------------------------------------ */
+const S = { brand: 'general', y: now.getFullYear(), m: now.getMonth() + 1, view: 'feed', open: null };
+try { Object.assign(S, JSON.parse(localStorage.getItem('planner.nav') || '{}'), { open: null }); } catch { /* sin almacenamiento */ }
+const saveNav = () => { try { localStorage.setItem('planner.nav', JSON.stringify({ ...S, open: null })); } catch { /* sin almacenamiento */ } };
+
+let session = null, profile = null, me = null, canWrite = false;
+let fresh = false, loadErr = false;
+let pieces = new Map(), notes = [], comments = [];
+let names = {};
+let channel = null;
+let currentUser = undefined;
+
+const curPieces = () => monthPieces(S.brand, S.y, S.m);
+function monthPieces(brand, y, m) {
+  const k = ym(y, m);
+  return [...pieces.values()]
+    .filter(p => p.brand === brand && (p.date || '').startsWith(k))
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created_at || '').localeCompare(b.created_at || ''));
+}
+const nameOf = id => names[id] || 'Alguien';
+const initial = id => (nameOf(id) || '?').trim().charAt(0).toUpperCase() || '?';
+
+/* ------------------------------------------------------------------ */
+/* Pantallas de acceso                                                 */
+/* ------------------------------------------------------------------ */
+function brandBlock() {
+  return h('div', { class: 'brand' }, h('div', { class: 'logo', text: 'N' }), h('b', {}, 'NEOSTAR', h('small', { text: 'Planner de contenido' })));
+}
+function mountLogin(info) {
+  unmountApp();
+  const err = h('p', { class: 'msg-err', role: 'alert', hidden: true });
+  const ok = h('p', { class: 'msg-ok', role: 'status', hidden: true });
+  const email = h('input', { class: 'f', type: 'email', name: 'email', placeholder: 'Email', autocomplete: 'username', required: true });
+  const pass = h('input', { class: 'f', type: 'password', name: 'password', placeholder: 'Contraseña', autocomplete: 'current-password', required: true });
+  const show = (el, t) => { el.textContent = t || ''; el.hidden = !t; };
+  if (info) show(ok, info);
+  const form = h('form', { class: 'login-card', onsubmit: async e => {
+    e.preventDefault(); show(err, ''); show(ok, '');
+    const { error } = await supabase.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+    if (error) show(err, /invalid login/i.test(error.message) ? 'Email o contraseña incorrectos.' : friendlyError(error.message));
+  } },
+    brandBlock(),
+    h('h2', { text: 'Ingresar' }),
+    email, pass,
+    h('button', { class: 'btn pri', type: 'submit', text: 'Ingresar' }),
+    h('button', { class: 'link-btn', type: 'button', text: 'Olvidé mi contraseña', onclick: async () => {
+      show(err, ''); show(ok, '');
+      if (!email.value.trim()) { show(err, 'Escribí tu email arriba y volvé a tocar «Olvidé mi contraseña».'); return; }
+      const { error } = await supabase.auth.resetPasswordForEmail(email.value.trim(), { redirectTo: window.location.origin + '/' });
+      if (error) show(err, friendlyError(error.message));
+      else show(ok, 'Si ese email tiene una cuenta, te mandamos un enlace para elegir una contraseña nueva. Revisá también el spam.');
+    } }),
+    h('p', { class: 'muted', text: 'Usás la misma cuenta que en la plataforma de stock.' }),
+    ok, err);
+  root.replaceChildren(h('div', { class: 'login-screen' }, form));
+}
+function mountSetPassword() {
+  unmountApp();
+  const err = h('p', { class: 'msg-err', role: 'alert', hidden: true });
+  const form = h('form', { class: 'login-card', onsubmit: async e => {
+    e.preventDefault();
+    const p1 = form.password.value, p2 = form.password2.value;
+    err.hidden = true;
+    if (p1.length < 10) { err.textContent = 'La contraseña tiene que tener al menos 10 caracteres.'; err.hidden = false; return; }
+    if (p1 !== p2) { err.textContent = 'Las dos contraseñas no coinciden.'; err.hidden = false; return; }
+    const { error } = await supabase.auth.updateUser({ password: p1 });
+    if (error) { err.textContent = friendlyError(error.message); err.hidden = false; return; }
+    recovery = false;
+    await handleSession((await supabase.auth.getSession()).data.session, true);
+  } },
+    brandBlock(),
+    h('h2', { text: 'Elegí tu contraseña nueva' }),
+    h('p', { class: 'muted', text: 'Usá al menos 10 caracteres. Mejor si mezclás letras, números y símbolos.' }),
+    h('input', { class: 'f', type: 'password', name: 'password', placeholder: 'Contraseña nueva', autocomplete: 'new-password', minlength: '10', required: true }),
+    h('input', { class: 'f', type: 'password', name: 'password2', placeholder: 'Repetí la contraseña', autocomplete: 'new-password', minlength: '10', required: true }),
+    h('button', { class: 'btn pri', type: 'submit', text: 'Guardar contraseña' }), err);
+  root.replaceChildren(h('div', { class: 'login-screen' }, form));
+}
+function mountNoAccess(msg) {
+  unmountApp();
+  root.replaceChildren(h('div', { class: 'login-screen' }, h('div', { class: 'login-card' },
+    brandBlock(), h('h2', { text: 'Sin acceso al planner' }),
+    h('p', { class: 'muted', text: msg }),
+    h('button', { class: 'btn', type: 'button', onclick: () => supabase.auth.signOut(), text: 'Cerrar sesión' }))));
+}
+
+/* ------------------------------------------------------------------ */
+/* Sesión                                                              */
+/* ------------------------------------------------------------------ */
+let recovery = false;
+async function handleSession(s, force) {
+  session = s;
+  const uid = s ? s.user.id : null;
+  if (!force && uid === currentUser) return;
+  currentUser = uid;
+  if (!s) { mountLogin(); return; }
+  if (recovery) { mountSetPassword(); return; }
+  const { data, error } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+  if (error) { mountNoAccess('No se pudo leer tu perfil: ' + friendlyError(error.message)); return; }
+  profile = data;
+  const role = data && data.role;
+  if (!role || !['admin', 'editor', 'viewer'].includes(role)) {
+    mountNoAccess('Tu usuario todavía no tiene permiso para el planner. Pedile a Marketing que te habilite un rol.');
+    return;
+  }
+  me = uid;
+  canWrite = role === 'admin' || role === 'editor';
+  startApp();
+}
+async function initAuth() {
+  let linkMsg = '';
+  try {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const code = hash.get('error_code');
+    if (code) {
+      linkMsg = code === 'otp_expired'
+        ? 'El enlace venció o ya se usó. Pedí uno nuevo con «Olvidé mi contraseña».'
+        : (hash.get('error_description') || 'No se pudo validar el enlace.').replace(/\+/g, ' ');
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  } catch { /* sin acceso a la dirección */ }
+  supabase.auth.onAuthStateChange((event, s) => {
+    if (event === 'PASSWORD_RECOVERY') { recovery = true; handleSession(s, true); return; }
+    handleSession(s);
+  });
+  const { data } = await supabase.auth.getSession();
+  if (!data.session && linkMsg) { currentUser = null; mountLogin(linkMsg); return; }
+  handleSession(data.session);
+}
+
+/* ------------------------------------------------------------------ */
+/* Armado de la app                                                    */
+/* ------------------------------------------------------------------ */
+const APP_HTML = `
+<header class="top">
+  <div class="brandbox">
+    <div class="logo" id="logo">N</div>
+    <div>
+      <h1><select class="brandsel" id="brandSel" aria-label="Marca"></select></h1>
+      <p>Planificación y aprobación del contenido del mes</p>
+    </div>
+  </div>
+  <div class="nav">
+    <a class="ib" id="prevM" role="button" tabindex="0" aria-label="Mes anterior"></a>
+    <select id="monthSel" aria-label="Mes"></select>
+    <select id="yearSel" aria-label="Año"></select>
+    <a class="ib" id="nextM" role="button" tabindex="0" aria-label="Mes siguiente"></a>
+    <button id="todayBtn" type="button"></button>
+    <span class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></span>
+  </div>
+</header>
+<main class="wrap" id="main">
+  <div id="banner"></div>
+  <section class="kpis" id="kpis" aria-label="Resumen del mes"></section>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="Vista" id="seg"></div>
+    <button class="btn pri" id="newBtn" type="button"></button>
+  </div>
+  <div id="viewBox"></div>
+  <section class="notes" aria-labelledby="notesH">
+    <h2 id="notesH">Comentarios generales de la grilla</h2>
+    <p class="hint">Para lo que es del mes entero y no de una pieza puntual. Lo de una pieza, mejor comentarlo adentro de la pieza.</p>
+    <div id="notesList"></div>
+    <textarea class="f" id="noteTxt" placeholder="Escribir un comentario sobre el mes…" aria-label="Comentario general"></textarea>
+    <div class="row-end"><button class="btn pri" id="noteBtn" type="button">Comentar</button></div>
+  </section>
+</main>
+<main class="wrap" id="detail" hidden></main>`;
+
+function unmountApp() {
+  if (channel) { supabase.removeChannel(channel); channel = null; }
+  fresh = false; loadErr = false;
+  pieces = new Map(); notes = []; comments = []; S.open = null;
+}
+function startApp() {
+  unmountApp();
+  root.innerHTML = APP_HTML;
+  buildHeader();
+  syncHeader();
+  renderData();
+  loadNames();
+  loadPieces();
+  loadNotes();
+  const sPieces = debounce(loadPieces, 250), sNotes = debounce(loadNotes, 250);
+  const sComments = debounce(() => { if (S.open) loadComments(S.open); }, 250);
+  channel = supabase.channel('planner-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_pieces' }, sPieces)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_comments' }, sComments)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_notes' }, sNotes)
+    .subscribe();
+}
+
+function buildHeader() {
+  const bs = $('#brandSel');
+  bs.replaceChildren(...BRANDS.map(([k, n]) => h('option', { value: k, text: n })));
+  const ms = $('#monthSel');
+  ms.replaceChildren(...MESES.map((n, i) => h('option', { value: i + 1, text: n })));
+  const ys = $('#yearSel');
+  const y0 = now.getFullYear();
+  ys.replaceChildren(...[...Array(7)].map((_, i) => h('option', { value: y0 - 2 + i, text: y0 - 2 + i })));
+  $('#prevM').append(icon('left'));
+  $('#nextM').append(icon('right'));
+  $('#todayBtn').append(icon('cal'), ' Hoy');
+  $('#newBtn').append(icon('plus'), ' Nueva pieza');
+  $('#outBtn').append(icon('out'));
+  $('#outBtn').style.cssText = 'width:40px;padding:0;justify-content:center';
+  $('#whoName').textContent = (profile && (profile.full_name || profile.email)) || '';
+  $('#seg').replaceChildren(...[['feed', 'Feed', 'grid'], ['stories', 'Grilla de stories', 'phone'], ['cal', 'Calendario', 'cal']]
+    .map(([k, t, i]) => h('button', { type: 'button', 'data-v': k, onclick: () => { S.view = k; saveNav(); renderView(); syncHeader(); } }, icon(i), t)));
+  bs.onchange = () => { S.brand = bs.value; go(); };
+  ms.onchange = () => { S.m = +ms.value; go(); };
+  ys.onchange = () => { S.y = +ys.value; go(); };
+  const shift = d => { let m = S.m + d, y = S.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.m = m; S.y = y; go(); };
+  const key = (el, f) => { el.onclick = f; el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } }; };
+  key($('#prevM'), () => shift(-1));
+  key($('#nextM'), () => shift(1));
+  $('#todayBtn').onclick = () => { S.y = now.getFullYear(); S.m = now.getMonth() + 1; go(); };
+  $('#newBtn').onclick = () => openNew({});
+  $('#noteBtn').onclick = postNote;
+  $('#outBtn').onclick = () => supabase.auth.signOut();
+}
+function go() { saveNav(); syncHeader(); renderData(); }
+function syncHeader() {
+  $('#brandSel').value = S.brand;
+  $('#monthSel').value = S.m;
+  $('#yearSel').value = S.y;
+  $('#logo').textContent = brandName(S.brand).charAt(0);
+  document.querySelectorAll('#seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.view));
+  $('#newBtn').hidden = !canWrite;
+  $('#noteBtn').disabled = !canWrite;
+  $('#noteTxt').disabled = !canWrite;
+  $('#noteTxt').placeholder = canWrite ? 'Escribir un comentario sobre el mes…' : 'Tu usuario es de solo lectura.';
+}
+function banner(t) {
+  const b = $('#banner');
+  if (b) b.replaceChildren(...(t ? [h('div', { class: 'banner', role: 'status', text: t })] : []));
+}
+
+/* ------------------------------------------------------------------ */
+/* Datos                                                               */
+/* ------------------------------------------------------------------ */
+async function loadNames() {
+  const { data } = await supabase.rpc('planner_names');
+  if (data) { for (const r of data) names[r.id] = r.name || ''; if (S.open) renderComments(); renderNotes(); }
+}
+async function needNames(ids) {
+  if (ids.some(i => i && !(i in names))) await loadNames();
+}
+async function loadPieces() {
+  const { data, error } = await supabase.from('planner_pieces').select('*').order('date', { ascending: true }).range(0, 4999);
+  if (error) { loadErr = true; fresh = true; banner('No se pudieron cargar las piezas: ' + friendlyError(error.message)); }
+  else { loadErr = false; fresh = true; banner(canWrite ? '' : 'Tu usuario es de solo lectura: podés mirar pero no cargar ni aprobar.'); pieces = new Map(data.map(p => [p.id, p])); needNames(data.map(p => p.created_by)); }
+  if ($('#viewBox')) renderData();
+}
+async function loadNotes() {
+  const { data, error } = await supabase.from('planner_notes').select('*').order('created_at', { ascending: true });
+  if (!error) { notes = data; needNames(notes.map(n => n.author_id)); if ($('#notesList')) renderNotes(); }
+}
+async function loadComments(id) {
+  const { data, error } = await supabase.from('planner_comments').select('*').eq('piece_id', id).order('created_at', { ascending: true });
+  if (error || S.open !== id) return;
+  comments = data;
+  renderComments();
+  needNames(comments.map(c => c.author_id));
+}
+function renderData() {
+  if (!$('#viewBox')) return;
+  renderKpis(); renderView(); renderNotes(); syncHeader();
+  if (S.open) refreshDetail();
+}
+
+/* ------------------------------------------------------------------ */
+/* Resumen y vistas                                                    */
+/* ------------------------------------------------------------------ */
+function renderKpis() {
+  const l = curPieces();
+  const a = l.filter(p => p.status === 'aprobada').length, c = l.filter(p => p.status === 'cambios').length, p = l.length - a - c;
+  const pct = l.length ? Math.round(a / l.length * 100) : 0;
+  const k = (t, v, cls, extra) => h('div', { class: 'kpi' }, h('small', { text: t }), h('b', { class: cls, text: v }), extra);
+  $('#kpis').replaceChildren(
+    k('Aprobación del mes', pct + '%', 'c-acc', h('div', { class: 'bar' }, h('i', { style: 'width:' + pct + '%' }))),
+    k('Aprobadas', a, 'c-ok'), k('Pendientes', p, ''), k('Cambios pedidos', c, 'c-warn'));
+}
+function tile(p, i) {
+  const t = h('div', { class: 'tile', style: 'background:' + PH[hashN(p.id) % PH.length] });
+  if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: p.title || 'Pieza', loading: 'lazy' }));
+  else t.append(p.title || 'Pieza ' + (i + 1));
+  return t;
+}
+function card(p, i) {
+  return h('button', { class: 'card', type: 'button', onclick: () => openPiece(p.id), 'aria-label': 'Abrir ' + (p.title || 'pieza') },
+    tile(p, i),
+    h('p', { class: 'ctitle', text: p.title || 'Sin título' }),
+    h('div', { class: 'meta' }, h('span', { class: 'tag', text: p.format || '' }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null),
+    h('div', { class: 'cmeta' }, h('span', { text: lblDate(p.date) }), h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] })),
+    h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] })));
+}
+const emptyBox = msg => h('div', { class: 'empty' }, h('p', { text: msg }),
+  canWrite ? h('button', { class: 'btn pri', type: 'button', onclick: () => openNew({}) }, icon('plus'), 'Cargar una pieza') : null);
+function renderView() {
+  const box = $('#viewBox');
+  if (!fresh && !pieces.size && !loadErr) { box.replaceChildren(h('div', { class: 'empty', text: 'Cargando piezas…' })); return; }
+  const all = curPieces();
+  if (S.view === 'cal') { box.replaceChildren(calendar(all)); return; }
+  const type = S.view === 'stories' ? 'story' : 'feed';
+  const l = all.filter(p => (p.type || 'feed') === type);
+  if (!l.length) { box.replaceChildren(emptyBox(type === 'story' ? 'Todavía no hay stories este mes.' : 'Todavía no hay piezas de feed este mes.')); return; }
+  box.replaceChildren(h('div', { class: 'grid' + (type === 'story' ? ' st' : '') }, l.map((p, i) => card(p, i))));
+}
+function calendar(all) {
+  const first = new Date(S.y, S.m - 1, 1), lead = (first.getDay() + 6) % 7, days = new Date(S.y, S.m, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7) cells.push(null);
+  const byDay = {};
+  all.forEach(p => { const d = +(p.date || '').slice(8, 10); (byDay[d] = byDay[d] || []).push(p); });
+  const isToday = d => d && S.y === now.getFullYear() && S.m === now.getMonth() + 1 && d === now.getDate();
+  const g = h('div', { class: 'cg' }, ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(n => h('div', { class: 'dow', text: n })));
+  for (const d of cells) {
+    if (!d) { g.append(h('div', { class: 'day off' })); continue; }
+    const date = ym(S.y, S.m) + '-' + pad(d);
+    g.append(h('div', { class: 'day' + (isToday(d) ? ' today' : '') },
+      h('div', { class: 'n' }, h('span', { text: d }), canWrite ? h('button', { class: 'add', type: 'button', 'aria-label': 'Nueva pieza el ' + d, onclick: () => openNew({ date }) }, icon('plus', 12)) : null),
+      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, onclick: () => openPiece(p.id) },
+        icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format })))));
+  }
+  return h('section', { class: 'cal' }, h('h2', { text: MESES[S.m - 1] + ' ' + S.y }), h('div', { class: 'calscroll' }, g));
+}
+
+/* ------------------------------------------------------------------ */
+/* Comentarios generales del mes                                       */
+/* ------------------------------------------------------------------ */
+function renderNotes() {
+  const list = $('#notesList');
+  if (!list) return;
+  const k = ym(S.y, S.m);
+  const l = notes.filter(n => n.brand === S.brand && n.ym === k);
+  list.replaceChildren(...(l.length ? l.map(n => comment({ kind: 'comment', text: n.text, author_id: n.author_id, created_at: n.created_at, images: [] }))
+    : [h('p', { style: 'color:var(--muted);margin:0 0 12px', text: 'Todavía no hay comentarios.' })]));
+}
+async function postNote() {
+  const ta = $('#noteTxt'), text = ta.value.trim();
+  if (!text || !canWrite) return;
+  const b = $('#noteBtn'); b.disabled = true;
+  const { error } = await supabase.from('planner_notes').insert({ brand: S.brand, ym: ym(S.y, S.m), text, author_id: me });
+  if (error) fail(error); else { ta.value = ''; loadNotes(); }
+  b.disabled = !canWrite;
+}
+function comment(c) {
+  const ev = c.kind && c.kind !== 'comment' && c.kind !== 'change';
+  return h('div', { class: 'cm' + (ev ? ' ev' : '') }, h('div', { class: 'av', text: initial(c.author_id) }),
+    h('div', { style: 'min-width:0' },
+      h('div', {}, h('span', { class: 'who', text: nameOf(c.author_id) }), h('span', { class: 'when', text: lblTime(c.created_at) }),
+        c.kind === 'change' ? h('span', { class: 'pill cambios', style: 'margin-left:8px', text: 'Pidió cambios' }) : null),
+      c.text ? h('p', { class: 'txt', text: c.text }) : null,
+      c.images && c.images.length ? h('div', { class: 'imgs' }, c.images.map(i => h('img', { src: imgUrl(i), alt: 'Imagen adjunta' }))) : null));
+}
+
+/* ------------------------------------------------------------------ */
+/* Imágenes                                                            */
+/* ------------------------------------------------------------------ */
+async function shrink(f) {
+  try {
+    const bmp = await createImageBitmap(f), sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    if (sc === 1 && f.size < 1.5e6) return f;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || f), 'image/jpeg', .86));
+  } catch { return f; }
+}
+async function uploadImages(files, brand) {
+  const out = [];
+  if (!canWrite) { toast('Tu usuario no puede subir imágenes.'); return out; }
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) continue;
+    const blob = await shrink(f);
+    const type = blob.type || f.type;
+    const ext = type === 'image/jpeg' ? 'jpg' : type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/gif' ? 'gif' : 'jpg';
+    const path = (brand || S.brand) + '/' + crypto.randomUUID() + '.' + ext;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: type, cacheControl: '31536000' });
+    if (error) toast('No se pudo subir ' + f.name + ': ' + friendlyError(error.message)); else out.push(path);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Modales                                                             */
+/* ------------------------------------------------------------------ */
+function modal(title, body, actions) {
+  const ov = h('div', { style: 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:50;display:grid;place-items:center;padding:16px;overflow:auto', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+  const close = () => { ov.remove(); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc);
+  ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+  ov.append(h('div', { style: 'background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,100%);max-height:calc(100% - 8px);overflow:auto' },
+    h('h2', { style: 'margin:0 0 16px;font-size:18px', text: title }), body, h('div', { class: 'row-end', style: 'margin-top:18px' }, actions(close))));
+  document.body.append(ov);
+  return close;
+}
+const field = (label, el) => h('label', { style: 'display:block;margin-bottom:12px;font-size:13px;color:var(--muted);font-weight:600' }, label, h('div', { style: 'margin-top:4px;color:var(--text);font-weight:400' }, el));
+function openNew(pre) {
+  if (!canWrite) return;
+  const date = pre.date || (S.y === now.getFullYear() && S.m === now.getMonth() + 1 ? now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) : ym(S.y, S.m) + '-01');
+  const brand = h('select', { class: 'f', id: 'n-brand' }, BRANDS.map(([k, n]) => h('option', { value: k, text: n, selected: k === S.brand })));
+  const type = h('select', { class: 'f', id: 'n-type' }, h('option', { value: 'feed', text: 'Feed' }), h('option', { value: 'story', text: 'Story' }));
+  const fmt = h('select', { class: 'f', id: 'n-fmt' });
+  const fillFmt = () => fmt.replaceChildren(...FORMATS[type.value].map(f => h('option', { value: f, text: f })));
+  fillFmt(); type.onchange = fillFmt;
+  const cat = h('select', { class: 'f', id: 'n-cat' }, h('option', { value: '', text: 'Sin categoría' }), CATS.map(c => h('option', { value: c, text: c })));
+  const dt = h('input', { class: 'f', id: 'n-date', type: 'date', value: date });
+  const ttl = h('input', { class: 'f', id: 'n-title', type: 'text', placeholder: 'Ej: Nueva Kicks, test drive de la semana', maxlength: '120' });
+  const cap = h('textarea', { class: 'f', id: 'n-cap', placeholder: 'Texto de la publicación, hashtags, CTA…' });
+  const files = h('input', { class: 'f', id: 'n-files', type: 'file', accept: 'image/*', multiple: true });
+  const err = h('p', { style: 'color:#f08a7a;margin:0;font-size:13px;min-height:18px' });
+  const body = h('div', {},
+    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, field('Marca', brand), field('Fecha de publicación', dt)),
+    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px' }, field('Tipo', type), field('Formato', fmt), field('Categoría', cat)),
+    field('Título interno', ttl), field('Copy', cap), field('Imagen (opcional)', files), err);
+  setTimeout(() => ttl.focus(), 30);
+  modal('Nueva pieza', body, close => {
+    const save = h('button', { class: 'btn pri', type: 'button', text: 'Crear pieza' });
+    save.onclick = async () => {
+      if (!ttl.value.trim()) { err.textContent = 'Poné un título para ubicar la pieza.'; ttl.focus(); return; }
+      if (!dt.value) { err.textContent = 'Elegí la fecha de publicación.'; return; }
+      save.disabled = true; save.textContent = 'Guardando…';
+      const imgs = files.files && files.files.length ? await uploadImages([...files.files], brand.value) : [];
+      const { error } = await supabase.from('planner_pieces').insert({
+        brand: brand.value, type: type.value, format: fmt.value, category: cat.value,
+        title: ttl.value.trim(), caption: cap.value.trim(), date: dt.value, images: imgs, created_by: me
+      });
+      if (error) { fail(error, 'No se pudo crear la pieza'); save.disabled = false; save.textContent = 'Crear pieza'; return; }
+      const [y, m] = dt.value.split('-').map(Number);
+      S.brand = brand.value; S.y = y; S.m = m;
+      if (type.value === 'story' && S.view === 'feed') S.view = 'stories';
+      if (type.value === 'feed' && S.view === 'stories') S.view = 'feed';
+      close(); go(); loadPieces();
+    };
+    return [h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: close }), save];
+  });
+}
+function confirmBox(title, msg, okText, fn) {
+  modal(title, h('p', { style: 'margin:0;color:var(--muted)', text: msg }), close => [
+    h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: close }),
+    h('button', { class: 'btn pri', type: 'button', text: okText, onclick: async () => { close(); await fn(); } })]);
+}
+
+/* ------------------------------------------------------------------ */
+/* Detalle de pieza                                                    */
+/* ------------------------------------------------------------------ */
+const D = {};
+function openPiece(id) {
+  S.open = id; $('#main').hidden = true; $('#detail').hidden = false; window.scrollTo(0, 0);
+  buildDetail(id); comments = []; loadComments(id);
+}
+function closeDetail() {
+  S.open = null; comments = [];
+  $('#detail').hidden = true; $('#main').hidden = false; $('#detail').replaceChildren();
+  renderData();
+}
+function buildDetail(id) {
+  const p = pieces.get(id);
+  if (!p) { closeDetail(); return; }
+  const list = curPieces(), i = list.findIndex(x => x.id === id);
+  const nav = d => { const t = list[i + d]; if (t) { S.open = t.id; buildDetail(t.id); comments = []; loadComments(t.id); window.scrollTo(0, 0); } };
+  D.media = h('div', { style: 'min-width:0' });
+  D.tags = h('div', { class: 'meta', style: 'margin:0' });
+  D.pill = h('span', { class: 'pill' });
+  D.date = h('input', { class: 'f', type: 'date', id: 'd-date', style: 'width:auto;padding:6px 10px', onchange: () => D.date.value && upd({ date: D.date.value }) });
+  D.title = h('input', { class: 'f', type: 'text', id: 'd-title', maxlength: '120', 'aria-label': 'Título', style: 'font-weight:700;font-size:17px', onchange: () => D.title.value.trim() && upd({ title: D.title.value.trim() }) });
+  D.cap = h('textarea', { class: 'f', id: 'd-cap', 'aria-label': 'Copy', style: 'min-height:110px', placeholder: 'Copy de la publicación…', onchange: () => upd({ caption: D.cap.value.trim() }) });
+  D.stages = h('div', { style: 'display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);padding-bottom:2px', role: 'group', 'aria-label': 'Estado de producción' },
+    STAGES.map((s, n) => h('button', { type: 'button', 'data-n': n, style: 'flex:none;border:0;background:transparent;padding:8px 10px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-3px', onclick: () => setStage(n), text: s })));
+  D.msg = h('p', { style: 'margin:10px 0 0;font-style:italic;color:var(--muted)' });
+  D.ok = h('button', { class: 'btn pri', type: 'button', style: 'flex:1', onclick: approve }, icon('check'), 'Aprobar');
+  D.chg = h('button', { class: 'btn', type: 'button', style: 'flex:1', onclick: askChanges }, icon('chat'), 'Pedir cambios');
+  D.undo = h('button', { class: 'btn ghost', type: 'button', onclick: backToPending }, icon('undo'), 'Volver a pendiente');
+  D.list = h('div');
+  D.txt = h('textarea', { class: 'f', id: 'd-comment', placeholder: 'Escribir un comentario…', style: 'min-height:70px' });
+  D.pics = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' });
+  D.pending = [];
+  D.file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => { const ids = await uploadImages([...D.file.files], p.brand); D.file.value = ''; D.pending.push(...ids); drawPics(); } });
+  D.send = h('button', { class: 'btn pri', type: 'button', onclick: sendComment }, 'Comentar');
+  D.attach = h('button', { class: 'btn', type: 'button', onclick: () => D.file.click() }, icon('image'), 'Adjuntar imágenes');
+  const mk = (n, f) => h('button', { class: 'btn', type: 'button', disabled: !list[i + n], onclick: () => nav(n), 'aria-label': n < 0 ? 'Pieza anterior' : 'Pieza siguiente', style: 'width:40px;padding:0' }, icon(f));
+  D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Eliminar pieza');
+  $('#detail').replaceChildren(
+    h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: closeDetail, style: 'padding:0 8px' }, icon('left'), 'Volver al calendario'),
+      h('div', { style: 'display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px' }, (i + 1) + ' de ' + list.length, mk(-1, 'left'), mk(1, 'right'))),
+    h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px' },
+      D.media,
+      h('div', { style: 'min-width:0;display:flex;flex-direction:column;gap:14px' },
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' }, D.tags, D.pill),
+        h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted)' }, icon('cal'), 'Se publica el', D.date),
+        D.title, D.cap,
+        h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg),
+        h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, D.ok, D.chg), D.undo,
+        h('div', { style: 'border-top:1px solid var(--line);padding-top:14px' },
+          h('h3', { style: 'margin:0 0 6px;font-size:15px', text: 'Comentarios' }), D.list, D.txt, D.pics,
+          h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px' }, D.attach, D.file, D.send)),
+        h('div', { style: 'display:flex;justify-content:flex-end' }, D.del))));
+  D.mediaKey = null;
+  refreshDetail(); renderComments();
+}
+function drawPics() {
+  D.pics.replaceChildren(...D.pending.map(path => h('div', { style: 'position:relative' },
+    h('img', { src: imgUrl(path), alt: 'Adjunto', style: 'width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line)' }),
+    h('button', { type: 'button', 'aria-label': 'Quitar imagen', style: 'position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;padding:0', onclick: () => { D.pending = D.pending.filter(x => x !== path); drawPics(); } }, icon('x', 12)))));
+}
+function refreshDetail() {
+  const p = pieces.get(S.open);
+  if (!p) { if (S.open) closeDetail(); return; }
+  const w = canWrite, st = p.status || 'pendiente', sg = p.stage || 0;
+  D.tags.replaceChildren(h('span', { class: 'tag', text: p.format || '' }), h('span', { class: 'tag', text: brandName(p.brand) }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null);
+  D.pill.className = 'pill ' + st; D.pill.textContent = STATUS[st];
+  const set = (el, v) => { if (document.activeElement !== el && el.value !== v) el.value = v; };
+  set(D.date, p.date || ''); set(D.title, p.title || ''); set(D.cap, p.caption || '');
+  [D.date, D.title, D.cap].forEach(e => { e.disabled = !w; });
+  D.stages.querySelectorAll('button').forEach(b => {
+    const n = +b.dataset.n, on = n === sg;
+    b.style.color = on ? 'var(--text)' : 'var(--muted)';
+    b.style.borderBottomColor = on ? 'var(--accent)' : 'transparent';
+    b.disabled = !w; b.setAttribute('aria-pressed', on);
+  });
+  D.msg.textContent = STAGE_MSG[sg];
+  D.ok.disabled = !w || st === 'aprobada'; D.chg.disabled = !w; D.undo.hidden = !w || st === 'pendiente';
+  D.txt.disabled = !w; D.send.disabled = !w; D.attach.hidden = !w; D.del.hidden = !w;
+  const key = JSON.stringify([p.images || [], p.id, p.title, p.type, w]);
+  if (key !== D.mediaKey) { D.mediaKey = key; drawMedia(p); }
+}
+function drawMedia(p) {
+  const imgs = p.images || [];
+  const main = h('div', { class: 'tile', style: 'aspect-ratio:' + (p.type === 'story' ? '9/16' : '1/1') + ';background:' + PH[hashN(p.id) % PH.length] + ';font-size:20px;max-height:640px;margin:0 auto;width:100%' },
+    imgs[0] ? h('img', { src: imgUrl(imgs[0]), alt: p.title || 'Pieza' }) : (p.title || 'Pieza'));
+  D.media.replaceChildren(main,
+    imgs.length > 1 ? h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' }, imgs.slice(1).map(path => h('img', { src: imgUrl(path), alt: 'Imagen adicional', style: 'width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)' }))) : null,
+    canWrite ? h('div', { style: 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:center' },
+      h('button', { class: 'btn', type: 'button', onclick: () => {
+        const f = h('input', { type: 'file', accept: 'image/*', multiple: true });
+        f.onchange = async () => { const ids = await uploadImages([...f.files], p.brand); if (ids.length) upd({ images: [...(pieces.get(p.id)?.images || []), ...ids] }); };
+        f.click();
+      } }, icon('image'), imgs.length ? 'Agregar imagen' : 'Subir imagen'),
+      imgs.length ? h('button', { class: 'btn ghost', type: 'button', onclick: () => upd({ images: imgs.slice(0, -1) }) }, icon('x'), 'Quitar la última') : null) : null);
+}
+function renderComments() {
+  if (!D.list || !S.open) return;
+  D.list.replaceChildren(...(comments.length ? comments.map(comment) : [h('p', { style: 'color:var(--muted);margin:0 0 10px', text: 'Todavía no hay comentarios.' })]));
+}
+
+/* ---- acciones sobre una pieza ---- */
+async function upd(patch) {
+  const id = S.open;
+  if (!id || !canWrite) return;
+  const p = pieces.get(id);
+  if (p) { pieces.set(id, { ...p, ...patch }); renderData(); }
+  const { error } = await supabase.from('planner_pieces').update(patch).eq('id', id);
+  if (error) { fail(error); loadPieces(); }
+}
+async function event(kind, text, images) {
+  const { error } = await supabase.from('planner_comments').insert({ piece_id: S.open, kind, text: text || '', images: images || [], author_id: me });
+  if (error) fail(error); else loadComments(S.open);
+}
+async function setStage(n) {
+  const p = pieces.get(S.open);
+  if (!p || (p.stage || 0) === n) return;
+  await upd({ stage: n });
+  await event('stage', 'movió la pieza a «' + STAGES[n] + '»');
+}
+async function approve() {
+  await upd({ status: 'aprobada', decided_by: me, decided_at: new Date().toISOString() });
+  await event('approve', 'aprobó la pieza');
+}
+async function backToPending() {
+  await upd({ status: 'pendiente' });
+  await event('stage', 'volvió la pieza a pendiente');
+}
+async function askChanges() {
+  const text = D.txt.value.trim();
+  if (!text) { D.txt.focus(); toast('Escribí qué hay que cambiar en el cuadro de comentarios y tocá «Pedir cambios» de nuevo.'); return; }
+  const imgs = D.pending.slice();
+  D.txt.value = ''; D.pending = []; drawPics();
+  await upd({ status: 'cambios' });
+  await event('change', text, imgs);
+}
+async function sendComment() {
+  const text = D.txt.value.trim();
+  if (!text && !D.pending.length) return;
+  D.send.disabled = true;
+  const imgs = D.pending.slice();
+  await event('comment', text, imgs);
+  D.txt.value = ''; D.pending = []; drawPics();
+  D.send.disabled = !canWrite;
+}
+function askDelete() {
+  const p = pieces.get(S.open);
+  if (!p) return;
+  confirmBox('Eliminar pieza', 'Se borra «' + (p.title || 'esta pieza') + '» con todos sus comentarios. No se puede deshacer.', 'Eliminar', async () => {
+    const id = S.open, paths = p.images || [];
+    const { error } = await supabase.from('planner_pieces').delete().eq('id', id);
+    if (error) { fail(error, 'No se pudo eliminar'); return; }
+    if (paths.length) supabase.storage.from(BUCKET).remove(paths);
+    pieces.delete(id); closeDetail();
+  });
+}
+
+initAuth();

@@ -1,3 +1,4 @@
+import './fonts.css';
 import './styles.css';
 import { supabase } from './supabase.js';
 
@@ -6,7 +7,7 @@ import { supabase } from './supabase.js';
 /* ------------------------------------------------------------------ */
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const MES3 = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
-const BRANDS = [['general','Neostar General'],['nissan','Nissan'],['jeep','Jeep / RAM'],['kia','KIA'],['subaru','Subaru'],['suzuki','Suzuki'],['honda','Honda'],['byd','BYD']];
+const BRANDS = [['neostarok','@neostarok'],['bydneostar','@bydneostar'],['jeepneostar','@jeepneostar'],['nissanenostar','@nissanenostar'],['neostar_honda','@neostar_honda'],['neostarusados','@neostarusados']];
 const STAGES = ['Borrador','Revisión','Producción','Check final','Programado','Publicado'];
 const STAGE_MSG = [
   'La pieza está en borrador. Todavía falta armarla.',
@@ -91,7 +92,7 @@ function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeou
 /* ------------------------------------------------------------------ */
 /* Estado                                                              */
 /* ------------------------------------------------------------------ */
-const S = { brand: 'general', y: now.getFullYear(), m: now.getMonth() + 1, view: 'feed', open: null };
+const S = { brand: 'neostarok', y: now.getFullYear(), m: now.getMonth() + 1, view: 'feed', open: null };
 try { Object.assign(S, JSON.parse(localStorage.getItem('planner.nav') || '{}'), { open: null }); } catch { /* sin almacenamiento */ }
 const saveNav = () => { try { localStorage.setItem('planner.nav', JSON.stringify({ ...S, open: null })); } catch { /* sin almacenamiento */ } };
 
@@ -116,7 +117,7 @@ const initial = id => (nameOf(id) || '?').trim().charAt(0).toUpperCase() || '?';
 /* Pantallas de acceso                                                 */
 /* ------------------------------------------------------------------ */
 function brandBlock() {
-  return h('div', { class: 'brand' }, h('div', { class: 'logo', text: 'N' }), h('b', {}, 'NEOSTAR', h('small', { text: 'Planner de contenido' })));
+  return h('div', { class: 'brand' }, h('img', { class: 'brand-logo', src: '/logo-neostar-blanco.png', alt: 'Neostar' }), h('small', { text: 'Planner de contenido' }));
 }
 function mountLogin(info) {
   unmountApp();
@@ -224,20 +225,23 @@ async function initAuth() {
 /* ------------------------------------------------------------------ */
 const APP_HTML = `
 <header class="top">
-  <div class="brandbox">
-    <div class="logo" id="logo">N</div>
-    <div>
-      <h1><select class="brandsel" id="brandSel" aria-label="Marca"></select></h1>
-      <p>Planificación y aprobación del contenido del mes</p>
+  <div class="top-row">
+    <div class="brandbox">
+      <img class="brand-logo" src="/logo-neostar-blanco.png" alt="Neostar"/>
+      <span class="sep"></span>
+      <span class="app-name">Planner de contenido</span>
     </div>
+    <div class="who-box"><button id="teamBtn" type="button" hidden>Equipo</button><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></div>
   </div>
-  <div class="nav">
-    <a class="ib" id="prevM" role="button" tabindex="0" aria-label="Mes anterior"></a>
-    <select id="monthSel" aria-label="Mes"></select>
-    <select id="yearSel" aria-label="Año"></select>
-    <a class="ib" id="nextM" role="button" tabindex="0" aria-label="Mes siguiente"></a>
-    <button id="todayBtn" type="button"></button>
-    <button id="teamBtn" type="button" hidden>Equipo</button><span class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></span>
+  <div class="sub-row">
+    <div class="accts" id="accts" role="tablist" aria-label="Cuenta"></div>
+    <div class="nav">
+      <a class="ib" id="prevM" role="button" tabindex="0" aria-label="Mes anterior"></a>
+      <select id="monthSel" aria-label="Mes"></select>
+      <select id="yearSel" aria-label="Año"></select>
+      <a class="ib" id="nextM" role="button" tabindex="0" aria-label="Mes siguiente"></a>
+      <button id="todayBtn" type="button"></button>
+    </div>
   </div>
 </header>
 <main class="wrap" id="main">
@@ -282,8 +286,7 @@ function startApp() {
 }
 
 function buildHeader() {
-  const bs = $('#brandSel');
-  bs.replaceChildren(...BRANDS.map(([k, n]) => h('option', { value: k, text: n })));
+  $('#accts').replaceChildren(...BRANDS.map(([k, n]) => h('button', { type: 'button', role: 'tab', 'data-k': k, text: n, onclick: () => { S.brand = k; go(); } })));
   const ms = $('#monthSel');
   ms.replaceChildren(...MESES.map((n, i) => h('option', { value: i + 1, text: n })));
   const ys = $('#yearSel');
@@ -298,7 +301,6 @@ function buildHeader() {
   $('#whoName').textContent = (profile && (profile.full_name || profile.email)) || '';
   $('#seg').replaceChildren(...[['feed', 'Feed', 'grid'], ['stories', 'Grilla de stories', 'phone'], ['cal', 'Calendario', 'cal']]
     .map(([k, t, i]) => h('button', { type: 'button', 'data-v': k, onclick: () => { S.view = k; saveNav(); renderView(); syncHeader(); } }, icon(i), t)));
-  bs.onchange = () => { S.brand = bs.value; go(); };
   ms.onchange = () => { S.m = +ms.value; go(); };
   ys.onchange = () => { S.y = +ys.value; go(); };
   const shift = d => { let m = S.m + d, y = S.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.m = m; S.y = y; go(); };
@@ -314,10 +316,9 @@ function buildHeader() {
 }
 function go() { saveNav(); syncHeader(); renderData(); }
 function syncHeader() {
-  $('#brandSel').value = S.brand;
+  document.querySelectorAll('#accts button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === S.brand));
   $('#monthSel').value = S.m;
   $('#yearSel').value = S.y;
-  $('#logo').textContent = brandName(S.brand).charAt(0);
   document.querySelectorAll('#seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.view));
   $('#newBtn').hidden = !canWrite;
   $('#noteBtn').disabled = !canWrite;
@@ -508,7 +509,7 @@ function openNew(pre) {
   const files = h('input', { class: 'f', id: 'n-files', type: 'file', accept: 'image/*', multiple: true });
   const err = h('p', { style: 'color:#f08a7a;margin:0;font-size:13px;min-height:18px' });
   const body = h('div', {},
-    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, field('Marca', brand), field('Fecha de publicación', dt)),
+    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:12px' }, field('Cuenta', brand), field('Fecha de publicación', dt)),
     h('div', { style: 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px' }, field('Tipo', type), field('Formato', fmt), field('Categoría', cat)),
     field('Título interno', ttl), field('Copy', cap), field('Imagen (opcional)', files), err);
   setTimeout(() => ttl.focus(), 30);
@@ -533,7 +534,7 @@ function openNew(pre) {
     return [h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: close }), save];
   });
 }
-const ROLES = [['admin', 'Administrador'], ['editor', 'Editor'], ['viewer', 'Solo lectura'], ['none', 'Sin acceso']];
+const ROLES = [['admin', 'Administrador'], ['editor', 'Editor'], ['none', 'Sin acceso']];
 async function openTeam() {
   const { data, error } = await supabase.from('planner_members').select('*').order('created_at', { ascending: true });
   if (error) { fail(error, 'No se pudo cargar el equipo'); return; }

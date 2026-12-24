@@ -16,8 +16,8 @@ Es un proyecto independiente: repo, proyecto de Vercel y proyecto de Supabase pr
 
 ## Accesos y roles
 
-Las cuentas se crean en Supabase (Authentication → Users → Add user, o Invite). Cada cuenta nueva entra con rol `none` (sin acceso)
-hasta que un administrador la habilita desde el botón **Equipo** de la app.
+Las cuentas se crean en Supabase (Authentication → Users → Add user, o Invite). Cada cuenta nueva entra
+como `editor` (todo el equipo puede hacer todo). El botón **Equipo** lo ve solo un `admin` y sirve para quitarle el acceso a alguien (`Sin acceso`).
 
 | Rol | En el planner |
 |---|---|

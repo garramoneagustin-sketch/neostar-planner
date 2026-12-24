@@ -4,7 +4,7 @@ Plataforma donde el equipo de marketing planifica, produce y aprueba el contenid
 Modelada sobre la plataforma de aprobación de contenido de TEP.
 
 Stack: Vite + Supabase (base de datos, usuarios, imágenes). Se publica en Vercel desde la rama `main`.
-Comparte el proyecto de Supabase, los usuarios y la tabla `profiles` con **neostar-stock**: se entra con la misma cuenta.
+Es un proyecto independiente: repo, proyecto de Vercel y proyecto de Supabase propios, con sus propios usuarios y roles.
 
 ## Qué hace
 
@@ -14,19 +14,23 @@ Comparte el proyecto de Supabase, los usuarios y la tabla `profiles` con **neost
 - **Comentarios generales** del mes por marca.
 - **Tiempo real:** lo que carga o aprueba un compañero aparece sin recargar.
 
-## Roles (los de `profiles.role`, los mismos que en stock)
+## Accesos y roles
+
+Las cuentas se crean en Supabase (Authentication → Users → Add user, o Invite). Cada cuenta nueva entra con rol `none` (sin acceso)
+hasta que un administrador la habilita desde el botón **Equipo** de la app.
 
 | Rol | En el planner |
 |---|---|
-| `admin`, `editor` | Ven y cargan todo: crear piezas, aprobar, comentar, subir imágenes, eliminar |
+| `admin` | Todo, y además cambia los roles desde «Equipo» |
+| `editor` | Ve y carga todo: crear piezas, aprobar, comentar, subir imágenes, eliminar |
 | `viewer` | Solo lectura |
-| `punto`, `none` | Sin acceso |
+| `none` | Sin acceso |
 
-Los roles se cambian en la plataforma de stock (Usuarios) o desde el SQL Editor de Supabase.
+El primer administrador se asigna una vez desde el SQL Editor: `update planner_members set role='admin' where email='...';`
 
 ## Base de datos
 
-- `supabase/migrations/001_planner.sql`: tablas `planner_pieces`, `planner_comments`, `planner_notes`, función `planner_names()`, bucket `planner-media` y políticas RLS. Solo agrega objetos con prefijo `planner_`; no toca el stock.
+- `supabase/migrations/001_planner.sql`: tablas `planner_members`, `planner_pieces`, `planner_comments` y `planner_notes`, bucket `planner-media` y políticas RLS.
 - Los permisos se aplican en la base (RLS), no en la pantalla: aunque alguien llame a la API a mano, un `viewer` no puede escribir.
 
 ## Desarrollo
@@ -42,5 +46,5 @@ Variables de entorno (Vercel): `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
 ## Autenticación
 
 Recuperar contraseña usa el correo de Supabase. En Supabase → Authentication → URL Configuration, agregar la URL
-de este sitio (`https://TU-DOMINIO.vercel.app/**`) a *Redirect URLs*. Sin eso, el enlace de «Olvidé mi contraseña»
-cae en la *Site URL* de stock.
+de este sitio (`https://TU-DOMINIO.vercel.app/**`) a *Redirect URLs*. Poné también esa URL como *Site URL*. Conviene desactivar el registro libre
+(Authentication → Sign In / Providers → «Allow new users to sign up») para que solo entre quien invitás.

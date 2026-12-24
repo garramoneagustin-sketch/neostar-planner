@@ -1,23 +1,54 @@
 -- Planner de contenido Neostar
--- Comparte proyecto de Supabase, usuarios y la tabla `profiles` con neostar-stock.
--- Solo agrega tablas con prefijo planner_ : no toca nada del stock.
+-- Proyecto de Supabase propio e independiente: sus usuarios y roles viven en planner_members.
 --
--- Quién puede qué (rol de profiles.role):
---   admin, editor -> ven y cargan todo (crear piezas, aprobar, comentar, subir imágenes)
---   viewer        -> solo lectura
---   punto, none   -> sin acceso al planner
+-- Quién puede qué (planner_members.role):
+--   admin  -> todo, y además cambia los roles del equipo
+--   editor -> ve y carga todo (crear piezas, aprobar, comentar, subir imágenes)
+--   viewer -> solo lectura
+--   none   -> sin acceso (rol inicial de cualquier usuario nuevo hasta que un admin lo habilite)
+
+-- ---------- miembros y roles ----------
+create table if not exists public.planner_members (
+  id         uuid primary key references auth.users(id) on delete cascade,
+  email      text,
+  full_name  text,
+  role       text not null default 'none' check (role in ('admin','editor','viewer','none')),
+  created_at timestamptz not null default now()
+);
+
+create or replace function public.planner_role() returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce((select role from public.planner_members where id = auth.uid()), 'none') $$;
+
+create or replace function public.planner_handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.planner_members(id, email, full_name, role)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', new.email), 'none')
+  on conflict (id) do nothing;
+  return new;
+end; $$;
+drop trigger if exists planner_on_auth_user_created on auth.users;
+create trigger planner_on_auth_user_created after insert on auth.users
+  for each row execute function public.planner_handle_new_user();
+
+insert into public.planner_members(id, email, full_name)
+select u.id, u.email, coalesce(u.raw_user_meta_data->>'full_name', u.email) from auth.users u
+on conflict (id) do nothing;
 
 -- ---------- helpers de acceso ----------
 create or replace function public.planner_can_read() returns boolean
 language sql stable security definer set search_path = public as $$
-  select public.app_role() in ('admin','editor','viewer') $$;
+  select public.planner_role() in ('admin','editor','viewer') $$;
 
 create or replace function public.planner_can_write() returns boolean
 language sql stable security definer set search_path = public as $$
-  select public.app_role() in ('admin','editor') $$;
+  select public.planner_role() in ('admin','editor') $$;
 
+revoke execute on function public.planner_role() from public, anon;
 revoke execute on function public.planner_can_read() from public, anon;
 revoke execute on function public.planner_can_write() from public, anon;
+grant execute on function public.planner_role() to authenticated;
 grant execute on function public.planner_can_read() to authenticated;
 grant execute on function public.planner_can_write() to authenticated;
 
@@ -97,7 +128,7 @@ create policy planner_comments_select on public.planner_comments for select to a
 create policy planner_comments_insert on public.planner_comments for insert to authenticated
   with check (public.planner_can_write() and author_id = auth.uid());
 create policy planner_comments_delete on public.planner_comments for delete to authenticated
-  using (public.planner_can_write() and (author_id = auth.uid() or public.app_role() = 'admin'));
+  using (public.planner_can_write() and (author_id = auth.uid() or public.planner_role() = 'admin'));
 
 drop policy if exists planner_notes_select on public.planner_notes;
 drop policy if exists planner_notes_insert on public.planner_notes;
@@ -107,17 +138,16 @@ create policy planner_notes_select on public.planner_notes for select to authent
 create policy planner_notes_insert on public.planner_notes for insert to authenticated
   with check (public.planner_can_write() and author_id = auth.uid());
 create policy planner_notes_delete on public.planner_notes for delete to authenticated
-  using (public.planner_can_write() and (author_id = auth.uid() or public.app_role() = 'admin'));
+  using (public.planner_can_write() and (author_id = auth.uid() or public.planner_role() = 'admin'));
 
--- ---------- nombres para mostrar quién hizo cada cosa ----------
--- profiles solo deja ver los perfiles ajenos al staff; esta función le da a cualquiera con acceso al planner los nombres.
-create or replace function public.planner_names() returns table(id uuid, name text)
-language sql stable security definer set search_path = public as $$
-  select p.id, coalesce(nullif(p.full_name,''), p.email)
-  from public.profiles p
-  where public.planner_can_read() and p.role in ('admin','editor','viewer') $$;
-revoke execute on function public.planner_names() from public, anon;
-grant execute on function public.planner_names() to authenticated;
+-- ---------- RLS de miembros ----------
+alter table public.planner_members enable row level security;
+drop policy if exists planner_members_select on public.planner_members;
+drop policy if exists planner_members_update on public.planner_members;
+create policy planner_members_select on public.planner_members for select to authenticated
+  using (id = auth.uid() or public.planner_can_read());
+create policy planner_members_update on public.planner_members for update to authenticated
+  using (public.planner_role() = 'admin') with check (public.planner_role() = 'admin');
 
 -- ---------- imágenes ----------
 insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
@@ -138,7 +168,7 @@ create policy planner_media_delete on storage.objects for delete to authenticate
 do $$
 declare t text;
 begin
-  foreach t in array array['planner_pieces','planner_comments','planner_notes'] loop
+  foreach t in array array['planner_pieces','planner_comments','planner_notes','planner_members'] loop
     if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

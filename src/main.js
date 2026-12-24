@@ -142,7 +142,6 @@ function mountLogin(info) {
       if (error) show(err, friendlyError(error.message));
       else show(ok, 'Si ese email tiene una cuenta, te mandamos un enlace para elegir una contraseña nueva. Revisá también el spam.');
     } }),
-    h('p', { class: 'muted', text: 'Usás la misma cuenta que en la plataforma de stock.' }),
     ok, err);
   root.replaceChildren(h('div', { class: 'login-screen' }, form));
 }
@@ -187,12 +186,12 @@ async function handleSession(s, force) {
   currentUser = uid;
   if (!s) { mountLogin(); return; }
   if (recovery) { mountSetPassword(); return; }
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+  const { data, error } = await supabase.from('planner_members').select('*').eq('id', uid).maybeSingle();
   if (error) { mountNoAccess('No se pudo leer tu perfil: ' + friendlyError(error.message)); return; }
   profile = data;
   const role = data && data.role;
   if (!role || !['admin', 'editor', 'viewer'].includes(role)) {
-    mountNoAccess('Tu usuario todavía no tiene permiso para el planner. Pedile a Marketing que te habilite un rol.');
+    mountNoAccess('Tu usuario todavía no tiene permiso para el planner. Pedile a un administrador que te habilite.');
     return;
   }
   me = uid;
@@ -238,7 +237,7 @@ const APP_HTML = `
     <select id="yearSel" aria-label="Año"></select>
     <a class="ib" id="nextM" role="button" tabindex="0" aria-label="Mes siguiente"></a>
     <button id="todayBtn" type="button"></button>
-    <span class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></span>
+    <button id="teamBtn" type="button" hidden>Equipo</button><span class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></span>
   </div>
 </header>
 <main class="wrap" id="main">
@@ -310,6 +309,8 @@ function buildHeader() {
   $('#newBtn').onclick = () => openNew({});
   $('#noteBtn').onclick = postNote;
   $('#outBtn').onclick = () => supabase.auth.signOut();
+  $('#teamBtn').hidden = !(profile && profile.role === 'admin');
+  $('#teamBtn').onclick = openTeam;
 }
 function go() { saveNav(); syncHeader(); renderData(); }
 function syncHeader() {
@@ -332,8 +333,8 @@ function banner(t) {
 /* Datos                                                               */
 /* ------------------------------------------------------------------ */
 async function loadNames() {
-  const { data } = await supabase.rpc('planner_names');
-  if (data) { for (const r of data) names[r.id] = r.name || ''; if (S.open) renderComments(); renderNotes(); }
+  const { data } = await supabase.from('planner_members').select('id,full_name,email');
+  if (data) { for (const r of data) names[r.id] = r.full_name || r.email || ''; if (S.open) renderComments(); renderNotes(); }
 }
 async function needNames(ids) {
   if (ids.some(i => i && !(i in names))) await loadNames();
@@ -531,6 +532,23 @@ function openNew(pre) {
     };
     return [h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: close }), save];
   });
+}
+const ROLES = [['admin', 'Administrador'], ['editor', 'Editor'], ['viewer', 'Solo lectura'], ['none', 'Sin acceso']];
+async function openTeam() {
+  const { data, error } = await supabase.from('planner_members').select('*').order('created_at', { ascending: true });
+  if (error) { fail(error, 'No se pudo cargar el equipo'); return; }
+  const rows = data.map(m => {
+    const sel = h('select', { class: 'f', 'aria-label': 'Rol de ' + (m.full_name || m.email), style: 'width:auto', disabled: m.id === me,
+      onchange: async () => {
+        const { error: e } = await supabase.from('planner_members').update({ role: sel.value }).eq('id', m.id);
+        if (e) { fail(e, 'No se pudo cambiar el rol'); sel.value = m.role; } else { m.role = sel.value; toast('Rol actualizado'); }
+      } }, ROLES.map(([k, n]) => h('option', { value: k, text: n, selected: k === m.role })));
+    return h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)' },
+      h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:700', text: m.full_name || m.email }), h('div', { style: 'color:var(--muted);font-size:13px;overflow-wrap:anywhere', text: m.email || '' })), sel);
+  });
+  modal('Equipo y accesos', h('div', {},
+    h('p', { style: 'margin:0 0 8px;color:var(--muted);font-size:13px', text: 'Las cuentas nuevas se crean desde Supabase (Authentication → Users → Add user). Acá se habilita a cada persona y se elige qué puede hacer. Vos no podés cambiar tu propio rol.' }), rows),
+    close => [h('button', { class: 'btn', type: 'button', text: 'Cerrar', onclick: close })]);
 }
 function confirmBox(title, msg, okText, fn) {
   modal(title, h('p', { style: 'margin:0;color:var(--muted)', text: msg }), close => [

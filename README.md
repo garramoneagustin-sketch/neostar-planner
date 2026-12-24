@@ -14,19 +14,14 @@ Es un proyecto independiente: repo, proyecto de Vercel y proyecto de Supabase pr
 - **Comentarios generales** del mes por marca.
 - **Tiempo real:** lo que carga o aprueba un compañero aparece sin recargar.
 
-## Accesos y roles
+## Acceso
 
-Las cuentas se crean en Supabase (Authentication → Users → Add user, o Invite). Cada cuenta nueva entra
-como `editor` (todo el equipo puede hacer todo). El botón **Equipo** lo ve solo un `admin` y sirve para quitarle el acceso a alguien (`Sin acceso`).
+El equipo entra con **una sola cuenta compartida**, creada en Supabase (Authentication → Users → Add user).
+Esa cuenta tiene que quedar como `admin` (o `editor`) una vez, desde el SQL Editor:
 
-| Rol | En el planner |
-|---|---|
-| `admin` | Todo, y además cambia los roles desde «Equipo» |
-| `editor` | Ve y carga todo: crear piezas, aprobar, comentar, subir imágenes, eliminar |
-| `viewer` | Solo lectura |
-| `none` | Sin acceso |
+`update planner_members set role='admin' where email='MAIL_DE_LA_CUENTA';`
 
-El primer administrador se asigna una vez desde el SQL Editor: `update planner_members set role='admin' where email='...';`
+Conviene desactivar el registro libre (Authentication → Sign In / Providers → «Allow new users to sign up»).
 
 ## Base de datos
 

@@ -231,7 +231,7 @@ const APP_HTML = `
       <span class="sep"></span>
       <span class="app-name">Planner de contenido</span>
     </div>
-    <div class="who-box"><button id="teamBtn" type="button" hidden>Equipo</button><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></div>
+    <div class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></div>
   </div>
   <div class="sub-row">
     <div class="accts" id="accts" role="tablist" aria-label="Cuenta"></div>
@@ -311,8 +311,6 @@ function buildHeader() {
   $('#newBtn').onclick = () => openNew({});
   $('#noteBtn').onclick = postNote;
   $('#outBtn').onclick = () => supabase.auth.signOut();
-  $('#teamBtn').hidden = !(profile && profile.role === 'admin');
-  $('#teamBtn').onclick = openTeam;
 }
 function go() { saveNav(); syncHeader(); renderData(); }
 function syncHeader() {
@@ -533,23 +531,6 @@ function openNew(pre) {
     };
     return [h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: close }), save];
   });
-}
-const ROLES = [['admin', 'Administrador'], ['editor', 'Editor'], ['none', 'Sin acceso']];
-async function openTeam() {
-  const { data, error } = await supabase.from('planner_members').select('*').order('created_at', { ascending: true });
-  if (error) { fail(error, 'No se pudo cargar el equipo'); return; }
-  const rows = data.map(m => {
-    const sel = h('select', { class: 'f', 'aria-label': 'Rol de ' + (m.full_name || m.email), style: 'width:auto', disabled: m.id === me,
-      onchange: async () => {
-        const { error: e } = await supabase.from('planner_members').update({ role: sel.value }).eq('id', m.id);
-        if (e) { fail(e, 'No se pudo cambiar el rol'); sel.value = m.role; } else { m.role = sel.value; toast('Rol actualizado'); }
-      } }, ROLES.map(([k, n]) => h('option', { value: k, text: n, selected: k === m.role })));
-    return h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)' },
-      h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:700', text: m.full_name || m.email }), h('div', { style: 'color:var(--muted);font-size:13px;overflow-wrap:anywhere', text: m.email || '' })), sel);
-  });
-  modal('Equipo y accesos', h('div', {},
-    h('p', { style: 'margin:0 0 8px;color:var(--muted);font-size:13px', text: 'Las cuentas nuevas se crean desde Supabase (Authentication → Users → Add user). Acá se habilita a cada persona y se elige qué puede hacer. Vos no podés cambiar tu propio rol.' }), rows),
-    close => [h('button', { class: 'btn', type: 'button', text: 'Cerrar', onclick: close })]);
 }
 function confirmBox(title, msg, okText, fn) {
   modal(title, h('p', { style: 'margin:0;color:var(--muted)', text: msg }), close => [

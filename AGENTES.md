@@ -11,7 +11,7 @@ Tabla: `public.planner_pieces` (proyecto Supabase `hrhmxqghtaukkwmedwza`). **Sol
 | `title` | título interno corto |
 | `date` | fecha de publicación `YYYY-MM-DD` (lun–vie) |
 | `idea` | **bajada / desarrollo de la idea** (gancho, qué se ve, ejecución). Sin el "por qué elegimos esta" |
-| `links` | JSON, lista de `{ "type": "ref"\|"drive", "url": "https://…", "note": "…" }`. `ref` = referencia externa + en `note` cómo ajustarla a Neostar. `drive` = documento ya redactado, para ir a leerlo |
+| `links` | JSON, lista de `{ "type": "ref"\|"drive", "url": "https://…", "page": "pág. 4", "note": "…" }`. `ref` = referencia externa + en `note` cómo ajustarla a Neostar. `drive` = documento ya redactado, para ir a leerlo. **Siempre enlace + `page` (página o sección) cuando la idea sale de un PDF o doc** |
 | `caption` | **copy final de la publicación**. Dejarlo vacío si no está redactado |
 | `stage` | `0` Borrador (default). `1` Revisión si ya viene con el copy escrito |
 | `created_by` | id del usuario compartido (`mktneostar.op@gmail.com`) |

@@ -278,8 +278,9 @@ function startApp() {
   loadNames();
   loadPieces();
   loadNotes();
+  loadCCounts();
   const sPieces = debounce(loadPieces, 250), sNotes = debounce(loadNotes, 250);
-  const sComments = debounce(() => { if (S.open) loadComments(S.open); }, 250);
+  const sComments = debounce(() => { loadCCounts(); if (S.open) loadComments(S.open); }, 250);
   channel = supabase.channel('planner-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_pieces' }, sPieces)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_comments' }, sComments)
@@ -346,6 +347,13 @@ async function loadPieces() {
   else { loadErr = false; fresh = true; banner(canWrite ? '' : 'Tu usuario es de solo lectura: podés mirar pero no cargar ni aprobar.'); pieces = new Map(data.map(p => [p.id, p])); needNames(data.map(p => p.created_by)); }
   if ($('#viewBox')) renderData();
 }
+let ccount = new Map();
+async function loadCCounts() {
+  const { data, error } = await supabase.from('planner_comments').select('piece_id,kind').in('kind', ['comment', 'change']).range(0, 9999);
+  if (error) return;
+  ccount = new Map(); data.forEach(c => ccount.set(c.piece_id, (ccount.get(c.piece_id) || 0) + 1));
+  if ($('#viewBox')) renderData();
+}
 async function loadNotes() {
   const { data, error } = await supabase.from('planner_notes').select('*').order('created_at', { ascending: true });
   if (!error) { notes = data; needNames(notes.map(n => n.author_id)); if ($('#notesList')) renderNotes(); }
@@ -373,7 +381,7 @@ function renderKpis() {
   const k = (t, v, cls, extra) => h('div', { class: 'kpi' }, h('small', { text: t }), h('b', { class: cls, text: v }), extra);
   $('#kpis').replaceChildren(
     k('Aprobación del mes', pct + '%', 'c-acc', h('div', { class: 'bar' }, h('i', { style: 'width:' + pct + '%' }))),
-    k('Aprobadas', a, 'c-ok'), k('Pendientes', p, ''), k('Cambios pedidos', c, 'c-warn'));
+    k('Aprobadas', a, 'c-ok'), k('Pendientes', p, ''), k('Cambios pedidos', c, 'c-warn'), k('Con comentarios', l.filter(x => ccount.get(x.id)).length, 'c-warn'));
 }
 function tile(p, i) {
   const t = h('div', { class: 'tile', style: 'background:' + PH[hashN(p.id) % PH.length] });
@@ -387,7 +395,7 @@ function card(p, i) {
     h('p', { class: 'ctitle', text: p.title || 'Sin título' }),
     h('div', { class: 'meta' }, h('span', { class: 'tag', text: p.format || '' }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null),
     h('div', { class: 'cmeta' }, h('span', { class: 'pubdate', title: 'Fecha de publicación' }, icon('cal', 13), ' ', lblDateLong(p.date)), h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] })),
-    h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] }), p.copy_ok ? h('span', { class: 'copyok-b', title: 'Copy aprobado' }, icon('check', 12), ' Copy OK') : null));
+    h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] }), ccount.get(p.id) ? h('span', { class: 'cmt-b', title: 'Comentarios del equipo' }, icon('chat', 12), ' ' + ccount.get(p.id)) : null, p.copy_ok ? h('span', { class: 'copyok-b', title: 'Copy aprobado' }, icon('check', 12), ' Copy OK') : null));
 }
 const emptyBox = msg => h('div', { class: 'empty' }, h('p', { text: msg }),
   canWrite ? h('button', { class: 'btn pri', type: 'button', onclick: () => openNew({}) }, icon('plus'), 'Cargar una pieza') : null);
@@ -493,7 +501,7 @@ function calendar(all) {
     const date = ym(S.y, S.m) + '-' + pad(d);
     const cell = h('div', { class: 'day' + (isToday(d) ? ' today' : ''), 'data-date': date },
       h('div', { class: 'n' }, h('span', { text: d }), canWrite ? h('button', { class: 'add', type: 'button', 'aria-label': 'Nueva pieza el ' + d, onclick: () => openNew({ date }) }, icon('plus', 12)) : null),
-      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente') + (p.copy_ok ? ' cok' : ''), type: 'button', title: (p.copy_ok ? '✓ Copy OK · ' : '') + p.title, 'data-id': p.id, onclick: () => openPiece(p.id) },
+      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente') + (p.copy_ok ? ' cok' : '') + (ccount.get(p.id) ? ' hascm' : ''), type: 'button', title: (p.copy_ok ? '✓ Copy OK · ' : '') + p.title, 'data-id': p.id, onclick: () => openPiece(p.id) },
         icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format }))));
     g.append(cell);
   }

@@ -126,3 +126,5 @@ body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
 .copyok.on{background:#14532d;border-color:#2d6144;color:#bbf7d0}
 .copyok-b{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:800;color:#8fe0b3;background:#112219;border:1px solid #2d6144;border-radius:999px;padding:1px 8px}
 .chip.cok{box-shadow:inset 3px 0 0 #2fbf71}
+.cmt-b{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:800;color:#ffb48f;background:#2a1a10;border:1px solid #6a3a22;border-radius:999px;padding:1px 8px}
+.chip.hascm{outline:1px solid #ffb48f}

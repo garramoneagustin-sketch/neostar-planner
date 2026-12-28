@@ -655,11 +655,11 @@ function buildDetail(id) {
   D.title = h('input', { class: 'f', type: 'text', id: 'd-title', maxlength: '120', 'aria-label': 'Título', style: 'font-weight:700;font-size:17px', onchange: () => D.title.value.trim() && upd({ title: D.title.value.trim() }) });
   D.idea = h('textarea', { class: 'f', id: 'd-idea', 'aria-label': 'Bajada de la idea', style: 'min-height:200px', placeholder: 'Bajada o desarrollo de la idea: gancho, qué se ve, cómo se ejecuta…', onchange: () => upd({ idea: D.idea.value.trim() }) });
   D.refs = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
-  D.ideaBox = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    h('label', { for: 'd-idea', style: 'font-weight:700;font-size:14px', text: 'Idea · bajada y desarrollo' }), D.idea,
-    h('label', { style: 'font-weight:700;font-size:14px;margin-top:4px', text: 'Referencias y documentos' }), D.refs);
-  D.ideaDet = h('details', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
-    h('summary', { style: 'cursor:pointer;font-weight:700', text: 'Ver la idea y las referencias' }), h('div', { style: 'margin-top:10px' }, D.ideaBox));
+  D.ideaDet = h('details', { class: 'ideadet', style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
+    D.sum = h('summary', { style: 'cursor:pointer;font-weight:700', text: 'Idea · bajada, referencias y documentos' }),
+    h('div', { style: 'margin-top:10px;display:flex;flex-direction:column;gap:10px' },
+      h('label', { for: 'd-idea', style: 'font-weight:700;font-size:14px', text: 'Bajada y desarrollo de la idea' }), D.idea,
+      h('label', { style: 'font-weight:700;font-size:14px;margin-top:4px', text: 'Referencias y documentos (enlace y página)' }), D.refs));
   D.cap = h('textarea', { class: 'f', id: 'd-cap', 'aria-label': 'Copy', style: 'min-height:160px', placeholder: 'Escribí acá el copy final de la publicación…', onchange: () => saveCopy() });
   D.copyOk = h('button', { type: 'button', class: 'btn copyok', onclick: toggleCopyOk });
   D.copyInfo = h('span', { style: 'font-size:12px;color:var(--muted)' });
@@ -690,7 +690,7 @@ function buildDetail(id) {
       h('div', { style: 'min-width:0;display:flex;flex-direction:column;gap:14px' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' }, D.tags, D.pill),
         h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted)' }, icon('cal'), 'Se publica el', D.date),
-        D.title, D.ideaBox, D.ideaDet, D.copyBox,
+        D.title, D.ideaDet, D.copyBox,
         h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg),
         h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, D.ok, D.chg), D.undo,
         h('div', { style: 'border-top:1px solid var(--line);padding-top:14px' },
@@ -715,7 +715,8 @@ function refreshDetail() {
   set(D.date, p.date || ''); set(D.title, p.title || ''); set(D.cap, p.caption || ''); set(D.idea, p.idea || '');
   [D.date, D.title, D.cap, D.idea].forEach(e => { e.disabled = !w; });
   const draft = sg === 0;
-  D.ideaBox.hidden = !draft; D.ideaDet.hidden = draft; D.copyBox.hidden = draft;
+  if (D.ideaStage !== draft) { D.ideaStage = draft; D.ideaDet.open = draft; }
+  D.copyBox.hidden = draft; D.sum.style.display = draft ? 'none' : '';
   drawRefs(p, w);
   const ok = !!p.copy_ok, hasCopy = !!(p.caption || '').trim();
   D.copyOk.className = 'btn copyok' + (ok ? ' on' : '');
@@ -773,14 +774,15 @@ function drawRefs(p, w) {
       h('option', { value: 'ref', text: 'Referencia externa' }), h('option', { value: 'drive', text: 'Documento de Drive' }));
     kind.value = l.type === 'drive' ? 'drive' : 'ref';
     const url = h('input', { class: 'f', type: 'url', placeholder: 'https://…', value: l.url || '', disabled: !w, 'aria-label': 'Enlace', onchange: () => save(links.map((x, k) => k === n ? { ...x, url: url.value.trim() } : x)) });
+    const page = h('input', { class: 'f', type: 'text', placeholder: 'Página o sección (ej. pág. 4)', value: l.page || '', disabled: !w, 'aria-label': 'Página', style: 'max-width:240px', onchange: () => save(links.map((x, k) => k === n ? { ...x, page: page.value.trim() } : x)) });
     const note = h('textarea', { class: 'f', style: 'min-height:60px', placeholder: l.type === 'drive' ? 'De qué trata el documento' : 'Cómo lo ajustamos a Neostar', disabled: !w, 'aria-label': 'Cómo ajustarlo a Neostar', onchange: () => save(links.map((x, k) => k === n ? { ...x, note: note.value.trim() } : x)) });
     note.value = l.note || '';
     const safe = /^https?:\/\//i.test(l.url || '');
     return h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px' },
       h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, kind,
-        safe ? h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', style: 'color:var(--accent);font-weight:700', text: 'Abrir enlace ↗' }) : null,
+        safe ? h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', style: 'color:var(--accent);font-weight:700', text: 'Abrir enlace ↗' + (l.page ? ' · ' + l.page : '') }) : null,
         w ? h('button', { class: 'btn ghost', type: 'button', style: 'margin-left:auto', onclick: () => save(links.filter((_, k) => k !== n)) }, icon('trash'), 'Quitar') : null),
-      url, note);
+      url, page, note);
   });
   D.refs.replaceChildren(...rows, w ? h('button', { class: 'btn', type: 'button', onclick: () => save([...links, { type: 'ref', url: '', note: '' }]) }, icon('plus'), 'Agregar referencia o documento') : (rows.length ? '' : h('p', { style: 'color:var(--muted);margin:0', text: 'Sin referencias.' })));
 }

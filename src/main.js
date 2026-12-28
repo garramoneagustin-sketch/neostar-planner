@@ -424,7 +424,7 @@ function dnd(root, { itemSel, targetSel, onDrop }) {
     const place = () => { if (ghost) ghost.style.transform = 'translate(' + (x - ox) + 'px,' + (y - oy) + 'px) rotate(2deg)'; };
     const begin = () => {
       dragging = true; item.classList.add('dragging'); document.body.classList.add('dnd');
-      ghost = item.cloneNode(true); ghost.classList.add('ghost'); ghost.removeAttribute('data-id');
+      ghost = item.cloneNode(true); ghost.classList.add('dndghost'); ghost.removeAttribute('data-id');
       ghost.style.width = r.width + 'px'; document.body.append(ghost); place();
     };
     const onMove = ev => {

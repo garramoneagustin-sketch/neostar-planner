@@ -113,9 +113,11 @@ textarea.f{min-height:76px}
 .msg-err{margin:0;padding:10px 12px;border-radius:10px;background:#2a1311;border:1px solid #5a2620;color:#f4a99d;font-size:13px}
 
 /* arrastrar y soltar */
-.card[draggable=true]{cursor:grab}
-.card.dragging{opacity:.4}
+.card,.chip{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.card img,.chip img{-webkit-user-drag:none;user-drag:none;pointer-events:none}
+.card.dragging,.chip.dragging{opacity:.35}
 .card.over{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
-.pubdate{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--text)}
-.chip[draggable=true]{cursor:grab}
 .day.over{background:#2a1214;outline:2px solid var(--accent);outline-offset:-2px}
+body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
+.ghost{position:fixed;left:0;top:0;z-index:200;pointer-events:none;opacity:.9;margin:0;box-shadow:0 14px 34px rgba(0,0,0,.55);transition:none}
+.pubdate{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--text)}

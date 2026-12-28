@@ -382,7 +382,7 @@ function tile(p, i) {
   return t;
 }
 function card(p, i) {
-  return h('button', { class: 'card', type: 'button', 'data-id': p.id, draggable: canWrite ? 'true' : null, onclick: () => openPiece(p.id), 'aria-label': 'Abrir ' + (p.title || 'pieza') },
+  return h('button', { class: 'card', type: 'button', 'data-id': p.id, onclick: () => openPiece(p.id), 'aria-label': 'Abrir ' + (p.title || 'pieza') },
     tile(p, i),
     h('p', { class: 'ctitle', text: p.title || 'Sin título' }),
     h('div', { class: 'meta' }, h('span', { class: 'tag', text: p.format || '' }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null),
@@ -404,37 +404,69 @@ function renderView() {
   box.replaceChildren(g);
 }
 
-/* Arrastrar y soltar: la grilla se reordena y las fechas de salida se reacomodan solas */
-let dragId = null;
+/* Arrastrar y soltar (puntero: mouse y dedo). La grilla se reordena y las fechas de salida se reacomodan solas */
+function dnd(root, { itemSel, targetSel, onDrop }) {
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const item = e.target.closest(itemSel); if (!item) return;
+    const touch = e.pointerType !== 'mouse';
+    const sx = e.clientX, sy = e.clientY, r = item.getBoundingClientRect(), ox = sx - r.left, oy = sy - r.top;
+    let dragging = false, ghost = null, hover = null, timer = null, x = sx, y = sy;
+    const setHover = t => { if (hover === t) return; if (hover) hover.classList.remove('over'); hover = t; if (hover) hover.classList.add('over'); };
+    const place = () => { if (ghost) ghost.style.transform = 'translate(' + (x - ox) + 'px,' + (y - oy) + 'px) rotate(2deg)'; };
+    const begin = () => {
+      dragging = true; item.classList.add('dragging'); document.body.classList.add('dnd');
+      ghost = item.cloneNode(true); ghost.classList.add('ghost'); ghost.removeAttribute('data-id');
+      ghost.style.width = r.width + 'px'; document.body.append(ghost); place();
+    };
+    const onMove = ev => {
+      x = ev.clientX; y = ev.clientY;
+      if (!dragging) {
+        if (Math.hypot(x - sx, y - sy) > (touch ? 8 : 5)) { if (touch) end(true); else begin(); }
+        return;
+      }
+      ev.preventDefault(); place();
+      const el = document.elementFromPoint(x, y);
+      const t = el && el.closest(targetSel);
+      setHover(t && t !== item ? t : null);
+    };
+    const block = ev => { if (dragging) ev.preventDefault(); };
+    const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    function end(cancel) {
+      clearTimeout(timer);
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onCancel);
+      document.removeEventListener('touchmove', block);
+      const target = hover, was = dragging;
+      setHover(null); dragging = false;
+      if (ghost) ghost.remove();
+      item.classList.remove('dragging'); document.body.classList.remove('dnd');
+      if (was) { item.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => item.removeEventListener('click', swallow, true), 0); }
+      return !cancel && was ? target : null;
+    }
+    const onUp = () => { const t = end(false); if (t) onDrop(item, t); };
+    const onCancel = () => end(true);
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onCancel);
+    document.addEventListener('touchmove', block, { passive: false });
+    if (touch) timer = setTimeout(begin, 350);   // en el celular: mantener apretado para arrastrar
+  });
+}
 function enableGridDnD(g, list) {
-  const clear = () => g.querySelectorAll('.card').forEach(c => c.classList.remove('dragging', 'over'));
-  g.addEventListener('dragstart', e => {
-    const c = e.target.closest && e.target.closest('.card'); if (!c) return;
-    dragId = c.dataset.id; c.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
-  });
-  g.addEventListener('dragend', () => { dragId = null; clear(); });
-  g.addEventListener('dragover', e => {
-    const c = e.target.closest && e.target.closest('.card');
-    if (!dragId || !c) return;
-    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
-    g.querySelectorAll('.card.over').forEach(x => { if (x !== c) x.classList.remove('over'); });
-    if (c.dataset.id !== dragId) c.classList.add('over');
-  });
-  g.addEventListener('drop', e => {
-    const c = e.target.closest && e.target.closest('.card');
-    if (!dragId || !c) return;
-    e.preventDefault();
-    const from = list.findIndex(p => p.id === dragId), to = list.findIndex(p => p.id === c.dataset.id);
-    clear();
-    if (from < 0 || to < 0 || from === to) return;
-    const dates = list.map(p => p.date);                     // los "casilleros" de fecha quedan fijos
-    const order = list.slice(); order.splice(to, 0, order.splice(from, 1)[0]);
-    const changes = [];
-    order.forEach((p, k) => { if (p.date !== dates[k]) changes.push([p, dates[k]]); });
-    dragId = null;
-    if (changes.length) moveDates(changes);
-    else toast('Esas dos piezas tienen la misma fecha: cambiá el día desde la pieza o desde el calendario.');
+  dnd(g, {
+    itemSel: '.card', targetSel: '.card',
+    onDrop: (item, target) => {
+      const from = list.findIndex(p => p.id === item.dataset.id), to = list.findIndex(p => p.id === target.dataset.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const dates = list.map(p => p.date);                     // los "casilleros" de fecha quedan fijos
+      const order = list.slice(); order.splice(to, 0, order.splice(from, 1)[0]);
+      const changes = [];
+      order.forEach((p, k) => { if (p.date !== dates[k]) changes.push([p, dates[k]]); });
+      if (changes.length) moveDates(changes);
+      else toast('Esas piezas tienen la misma fecha: cambiá el día desde la pieza o desde el calendario.');
+    }
   });
 }
 async function moveDates(changes) {
@@ -459,21 +491,16 @@ function calendar(all) {
   for (const d of cells) {
     if (!d) { g.append(h('div', { class: 'day off' })); continue; }
     const date = ym(S.y, S.m) + '-' + pad(d);
-    const cell = h('div', { class: 'day' + (isToday(d) ? ' today' : '') },
+    const cell = h('div', { class: 'day' + (isToday(d) ? ' today' : ''), 'data-date': date },
       h('div', { class: 'n' }, h('span', { text: d }), canWrite ? h('button', { class: 'add', type: 'button', 'aria-label': 'Nueva pieza el ' + d, onclick: () => openNew({ date }) }, icon('plus', 12)) : null),
-      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, draggable: canWrite ? 'true' : null, ondragstart: e => { dragId = p.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.id); }, ondragend: () => { dragId = null; document.querySelectorAll('.day.over').forEach(x => x.classList.remove('over')); }, onclick: () => openPiece(p.id) },
+      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, 'data-id': p.id, onclick: () => openPiece(p.id) },
         icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format }))));
-    if (canWrite) {
-      cell.addEventListener('dragover', e => { if (!dragId) return; e.preventDefault(); cell.classList.add('over'); });
-      cell.addEventListener('dragleave', e => { if (!cell.contains(e.relatedTarget)) cell.classList.remove('over'); });
-      cell.addEventListener('drop', e => {
-        e.preventDefault(); cell.classList.remove('over');
-        const p = dragId && pieces.get(dragId); dragId = null;
-        if (p && p.date !== date) moveDates([[p, date]]);
-      });
-    }
     g.append(cell);
   }
+  if (canWrite) dnd(g, {
+    itemSel: '.chip', targetSel: '.day[data-date]',
+    onDrop: (item, day) => { const pc = pieces.get(item.dataset.id); if (pc && pc.date !== day.dataset.date) moveDates([[pc, day.dataset.date]]); }
+  });
   return h('section', { class: 'cal' }, h('h2', { text: MESES[S.m - 1] + ' ' + S.y }), h('div', { class: 'calscroll' }, g));
 }
 

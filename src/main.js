@@ -69,6 +69,8 @@ function icon(n, s) {
 const now = new Date();
 const ym = (y, m) => y + '-' + pad(m);
 const lblDate = d => { if (!d) return ''; const [, m, dd] = d.split('-'); return dd + '-' + MES3[+m - 1]; };
+const DOW3 = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const lblDateLong = d => { if (!d) return 'Sin fecha'; const [y, m, dd] = d.split('-').map(Number); return DOW3[new Date(y, m - 1, dd).getDay()] + ' ' + pad(dd) + '-' + MES3[m - 1]; };
 const lblTime = t => new Date(t).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const brandName = k => (BRANDS.find(b => b[0] === k) || [, k])[1];
 const hashN = s => { let x = 0; for (const c of String(s)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
@@ -380,11 +382,11 @@ function tile(p, i) {
   return t;
 }
 function card(p, i) {
-  return h('button', { class: 'card', type: 'button', onclick: () => openPiece(p.id), 'aria-label': 'Abrir ' + (p.title || 'pieza') },
+  return h('button', { class: 'card', type: 'button', 'data-id': p.id, draggable: canWrite ? 'true' : null, onclick: () => openPiece(p.id), 'aria-label': 'Abrir ' + (p.title || 'pieza') },
     tile(p, i),
     h('p', { class: 'ctitle', text: p.title || 'Sin título' }),
     h('div', { class: 'meta' }, h('span', { class: 'tag', text: p.format || '' }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null),
-    h('div', { class: 'cmeta' }, h('span', { text: lblDate(p.date) }), h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] })),
+    h('div', { class: 'cmeta' }, h('span', { class: 'pubdate', title: 'Fecha de publicación' }, icon('cal', 13), ' ', lblDateLong(p.date)), h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] })),
     h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] })));
 }
 const emptyBox = msg => h('div', { class: 'empty' }, h('p', { text: msg }),
@@ -397,7 +399,52 @@ function renderView() {
   const type = S.view === 'stories' ? 'story' : 'feed';
   const l = all.filter(p => (p.type || 'feed') === type);
   if (!l.length) { box.replaceChildren(emptyBox(type === 'story' ? 'Todavía no hay stories este mes.' : 'Todavía no hay piezas de feed este mes.')); return; }
-  box.replaceChildren(h('div', { class: 'grid' + (type === 'story' ? ' st' : '') }, l.map((p, i) => card(p, i))));
+  const g = h('div', { class: 'grid' + (type === 'story' ? ' st' : '') }, l.map((p, i) => card(p, i)));
+  if (canWrite) enableGridDnD(g, l);
+  box.replaceChildren(g);
+}
+
+/* Arrastrar y soltar: la grilla se reordena y las fechas de salida se reacomodan solas */
+let dragId = null;
+function enableGridDnD(g, list) {
+  const clear = () => g.querySelectorAll('.card').forEach(c => c.classList.remove('dragging', 'over'));
+  g.addEventListener('dragstart', e => {
+    const c = e.target.closest && e.target.closest('.card'); if (!c) return;
+    dragId = c.dataset.id; c.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId);
+  });
+  g.addEventListener('dragend', () => { dragId = null; clear(); });
+  g.addEventListener('dragover', e => {
+    const c = e.target.closest && e.target.closest('.card');
+    if (!dragId || !c) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    g.querySelectorAll('.card.over').forEach(x => { if (x !== c) x.classList.remove('over'); });
+    if (c.dataset.id !== dragId) c.classList.add('over');
+  });
+  g.addEventListener('drop', e => {
+    const c = e.target.closest && e.target.closest('.card');
+    if (!dragId || !c) return;
+    e.preventDefault();
+    const from = list.findIndex(p => p.id === dragId), to = list.findIndex(p => p.id === c.dataset.id);
+    clear();
+    if (from < 0 || to < 0 || from === to) return;
+    const dates = list.map(p => p.date);                     // los "casilleros" de fecha quedan fijos
+    const order = list.slice(); order.splice(to, 0, order.splice(from, 1)[0]);
+    const changes = [];
+    order.forEach((p, k) => { if (p.date !== dates[k]) changes.push([p, dates[k]]); });
+    dragId = null;
+    if (changes.length) moveDates(changes);
+    else toast('Esas dos piezas tienen la misma fecha: cambiá el día desde la pieza o desde el calendario.');
+  });
+}
+async function moveDates(changes) {
+  for (const [p, d] of changes) pieces.set(p.id, { ...pieces.get(p.id), date: d });
+  renderData();
+  const res = await Promise.all(changes.map(([p, d]) => supabase.from('planner_pieces').update({ date: d }).eq('id', p.id)));
+  const bad = res.find(r => r.error);
+  if (bad) { fail(bad.error, 'No se pudo mover la pieza'); loadPieces(); return; }
+  await supabase.from('planner_comments').insert(changes.map(([p, d]) => ({ piece_id: p.id, kind: 'stage', text: 'cambió la fecha de publicación a ' + lblDateLong(d), author_id: me })));
+  toast(changes.length > 1 ? 'Fechas reacomodadas' : 'Fecha actualizada');
 }
 function calendar(all) {
   const first = new Date(S.y, S.m - 1, 1), lead = (first.getDay() + 6) % 7, days = new Date(S.y, S.m, 0).getDate();
@@ -412,10 +459,20 @@ function calendar(all) {
   for (const d of cells) {
     if (!d) { g.append(h('div', { class: 'day off' })); continue; }
     const date = ym(S.y, S.m) + '-' + pad(d);
-    g.append(h('div', { class: 'day' + (isToday(d) ? ' today' : '') },
+    const cell = h('div', { class: 'day' + (isToday(d) ? ' today' : '') },
       h('div', { class: 'n' }, h('span', { text: d }), canWrite ? h('button', { class: 'add', type: 'button', 'aria-label': 'Nueva pieza el ' + d, onclick: () => openNew({ date }) }, icon('plus', 12)) : null),
-      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, onclick: () => openPiece(p.id) },
-        icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format })))));
+      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, draggable: canWrite ? 'true' : null, ondragstart: e => { dragId = p.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.id); }, ondragend: () => { dragId = null; document.querySelectorAll('.day.over').forEach(x => x.classList.remove('over')); }, onclick: () => openPiece(p.id) },
+        icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format }))));
+    if (canWrite) {
+      cell.addEventListener('dragover', e => { if (!dragId) return; e.preventDefault(); cell.classList.add('over'); });
+      cell.addEventListener('dragleave', e => { if (!cell.contains(e.relatedTarget)) cell.classList.remove('over'); });
+      cell.addEventListener('drop', e => {
+        e.preventDefault(); cell.classList.remove('over');
+        const p = dragId && pieces.get(dragId); dragId = null;
+        if (p && p.date !== date) moveDates([[p, date]]);
+      });
+    }
+    g.append(cell);
   }
   return h('section', { class: 'cal' }, h('h2', { text: MESES[S.m - 1] + ' ' + S.y }), h('div', { class: 'calscroll' }, g));
 }

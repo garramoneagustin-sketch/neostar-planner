@@ -635,14 +635,21 @@ function confirmBox(title, msg, okText, fn) {
 /* ------------------------------------------------------------------ */
 const D = {};
 function openPiece(id) {
+  if (!S.open) { try { history.pushState({ piece: id }, '', location.pathname + location.search); } catch (e) {} }
   S.open = id; $('#main').hidden = true; $('#detail').hidden = false; window.scrollTo(0, 0);
   buildDetail(id); comments = []; loadComments(id);
 }
-function closeDetail() {
+function closeDetail(fromPop) {
+  const was = S.open;
   S.open = null; comments = [];
-  $('#detail').hidden = true; $('#main').hidden = false; $('#detail').replaceChildren();
-  renderData();
+  const d = $('#detail'), m = $('#main');
+  if (d) { d.hidden = true; d.replaceChildren(); }
+  if (m) m.hidden = false;
+  if (was && fromPop !== true && history.state && history.state.piece) { try { history.back(); } catch (e) {} }
+  try { renderData(); } catch (e) { console.error(e); }
+  window.scrollTo(0, 0);
 }
+window.addEventListener('popstate', () => { if (S.open) closeDetail(true); });
 function buildDetail(id) {
   const p = pieces.get(id);
   if (!p) { closeDetail(); return; }
@@ -683,7 +690,7 @@ function buildDetail(id) {
   D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Eliminar pieza');
   $('#detail').replaceChildren(
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px' },
-      h('button', { class: 'btn ghost', type: 'button', onclick: closeDetail, style: 'padding:0 8px' }, icon('left'), 'Volver al calendario'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => closeDetail(), style: 'padding:0 8px' }, icon('left'), 'Volver al calendario'),
       h('div', { style: 'display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px' }, (i + 1) + ' de ' + list.length, mk(-1, 'left'), mk(1, 'right'))),
     h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px' },
       D.media,

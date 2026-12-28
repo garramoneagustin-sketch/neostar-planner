@@ -43,3 +43,10 @@ Variables de entorno (Vercel): `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`.
 Recuperar contraseña usa el correo de Supabase. En Supabase → Authentication → URL Configuration, agregar la URL
 de este sitio (`https://TU-DOMINIO.vercel.app/**`) a *Redirect URLs*. Poné también esa URL como *Site URL*. Conviene desactivar el registro libre
 (Authentication → Sign In / Providers → «Allow new users to sign up») para que solo entre quien invitás.
+
+
+## Idea, referencias y COPY OK
+- **Borrador:** se ve la *Idea* (bajada/desarrollo) y las *Referencias* (enlace externo + cómo ajustarlo a Neostar, o enlace a un doc de Drive).
+- **Revisión en adelante:** el espacio principal es el *Copy*, con botón **COPY OK** (verde con tilde). Si se edita el copy después del OK, vuelve a pendiente.
+- Las tarjetas y el calendario marcan las piezas con Copy OK.
+- Migración: `supabase/migrations/002_idea_y_copy.sql`. Guía para agentes: `AGENTES.md`.

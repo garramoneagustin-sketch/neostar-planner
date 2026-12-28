@@ -387,7 +387,7 @@ function card(p, i) {
     h('p', { class: 'ctitle', text: p.title || 'Sin título' }),
     h('div', { class: 'meta' }, h('span', { class: 'tag', text: p.format || '' }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null),
     h('div', { class: 'cmeta' }, h('span', { class: 'pubdate', title: 'Fecha de publicación' }, icon('cal', 13), ' ', lblDateLong(p.date)), h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] })),
-    h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] })));
+    h('div', { class: 'cmeta' }, h('span', { class: 'stg', text: STAGES[p.stage || 0] }), p.copy_ok ? h('span', { class: 'copyok-b', title: 'Copy aprobado' }, icon('check', 12), ' Copy OK') : null));
 }
 const emptyBox = msg => h('div', { class: 'empty' }, h('p', { text: msg }),
   canWrite ? h('button', { class: 'btn pri', type: 'button', onclick: () => openNew({}) }, icon('plus'), 'Cargar una pieza') : null);
@@ -493,7 +493,7 @@ function calendar(all) {
     const date = ym(S.y, S.m) + '-' + pad(d);
     const cell = h('div', { class: 'day' + (isToday(d) ? ' today' : ''), 'data-date': date },
       h('div', { class: 'n' }, h('span', { text: d }), canWrite ? h('button', { class: 'add', type: 'button', 'aria-label': 'Nueva pieza el ' + d, onclick: () => openNew({ date }) }, icon('plus', 12)) : null),
-      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente'), type: 'button', title: p.title, 'data-id': p.id, onclick: () => openPiece(p.id) },
+      (byDay[d] || []).map(p => h('button', { class: 'chip ' + (p.status || 'pendiente') + (p.copy_ok ? ' cok' : ''), type: 'button', title: (p.copy_ok ? '✓ Copy OK · ' : '') + p.title, 'data-id': p.id, onclick: () => openPiece(p.id) },
         icon(p.type === 'story' ? 'phone' : 'image'), h('span', { class: 't', text: p.title || p.format }))));
     g.append(cell);
   }
@@ -645,7 +645,19 @@ function buildDetail(id) {
   D.pill = h('span', { class: 'pill' });
   D.date = h('input', { class: 'f', type: 'date', id: 'd-date', style: 'width:auto;padding:6px 10px', onchange: () => D.date.value && upd({ date: D.date.value }) });
   D.title = h('input', { class: 'f', type: 'text', id: 'd-title', maxlength: '120', 'aria-label': 'Título', style: 'font-weight:700;font-size:17px', onchange: () => D.title.value.trim() && upd({ title: D.title.value.trim() }) });
-  D.cap = h('textarea', { class: 'f', id: 'd-cap', 'aria-label': 'Copy', style: 'min-height:110px', placeholder: 'Copy de la publicación…', onchange: () => upd({ caption: D.cap.value.trim() }) });
+  D.idea = h('textarea', { class: 'f', id: 'd-idea', 'aria-label': 'Bajada de la idea', style: 'min-height:200px', placeholder: 'Bajada o desarrollo de la idea: gancho, qué se ve, cómo se ejecuta…', onchange: () => upd({ idea: D.idea.value.trim() }) });
+  D.refs = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
+  D.ideaBox = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('label', { for: 'd-idea', style: 'font-weight:700;font-size:14px', text: 'Idea · bajada y desarrollo' }), D.idea,
+    h('label', { style: 'font-weight:700;font-size:14px;margin-top:4px', text: 'Referencias y documentos' }), D.refs);
+  D.ideaDet = h('details', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px 12px' },
+    h('summary', { style: 'cursor:pointer;font-weight:700', text: 'Ver la idea y las referencias' }), h('div', { style: 'margin-top:10px' }, D.ideaBox));
+  D.cap = h('textarea', { class: 'f', id: 'd-cap', 'aria-label': 'Copy', style: 'min-height:160px', placeholder: 'Escribí acá el copy final de la publicación…', onchange: () => saveCopy() });
+  D.copyOk = h('button', { type: 'button', class: 'btn copyok', onclick: toggleCopyOk });
+  D.copyInfo = h('span', { style: 'font-size:12px;color:var(--muted)' });
+  D.copyBox = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('label', { for: 'd-cap', style: 'font-weight:700;font-size:14px', text: 'Copy de la publicación' }), D.cap,
+    h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, D.copyOk, D.copyInfo));
   D.stages = h('div', { style: 'display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);padding-bottom:2px', role: 'group', 'aria-label': 'Estado de producción' },
     STAGES.map((s, n) => h('button', { type: 'button', 'data-n': n, style: 'flex:none;border:0;background:transparent;padding:8px 10px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-3px', onclick: () => setStage(n), text: s })));
   D.msg = h('p', { style: 'margin:10px 0 0;font-style:italic;color:var(--muted)' });
@@ -670,7 +682,7 @@ function buildDetail(id) {
       h('div', { style: 'min-width:0;display:flex;flex-direction:column;gap:14px' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' }, D.tags, D.pill),
         h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted)' }, icon('cal'), 'Se publica el', D.date),
-        D.title, D.cap,
+        D.title, D.ideaBox, D.ideaDet, D.copyBox,
         h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg),
         h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, D.ok, D.chg), D.undo,
         h('div', { style: 'border-top:1px solid var(--line);padding-top:14px' },
@@ -692,8 +704,16 @@ function refreshDetail() {
   D.tags.replaceChildren(h('span', { class: 'tag', text: p.format || '' }), h('span', { class: 'tag', text: brandName(p.brand) }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null);
   D.pill.className = 'pill ' + st; D.pill.textContent = STATUS[st];
   const set = (el, v) => { if (document.activeElement !== el && el.value !== v) el.value = v; };
-  set(D.date, p.date || ''); set(D.title, p.title || ''); set(D.cap, p.caption || '');
-  [D.date, D.title, D.cap].forEach(e => { e.disabled = !w; });
+  set(D.date, p.date || ''); set(D.title, p.title || ''); set(D.cap, p.caption || ''); set(D.idea, p.idea || '');
+  [D.date, D.title, D.cap, D.idea].forEach(e => { e.disabled = !w; });
+  const draft = sg === 0;
+  D.ideaBox.hidden = !draft; D.ideaDet.hidden = draft; D.copyBox.hidden = draft;
+  drawRefs(p, w);
+  const ok = !!p.copy_ok, hasCopy = !!(p.caption || '').trim();
+  D.copyOk.className = 'btn copyok' + (ok ? ' on' : '');
+  D.copyOk.replaceChildren(ok ? icon('check') : '', ok ? 'COPY OK' : 'COPY OK');
+  D.copyOk.disabled = !w || (!ok && !hasCopy); D.copyOk.setAttribute('aria-pressed', ok);
+  D.copyInfo.textContent = ok ? 'Copy aprobado' + (p.copy_ok_at ? ' el ' + new Date(p.copy_ok_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) : '') + ': listo para programar.' : (hasCopy ? 'Cuando el copy esté bien, marcalo para que Mailen lo programe.' : 'Escribí el copy para poder marcarlo.');
   D.stages.querySelectorAll('button').forEach(b => {
     const n = +b.dataset.n, on = n === sg;
     b.style.color = on ? 'var(--text)' : 'var(--muted)';
@@ -733,6 +753,44 @@ async function upd(patch) {
   if (p) { pieces.set(id, { ...p, ...patch }); renderData(); }
   const { error } = await supabase.from('planner_pieces').update(patch).eq('id', id);
   if (error) { fail(error); loadPieces(); }
+}
+function drawRefs(p, w) {
+  const key = JSON.stringify([p.links || [], w, p.id]);
+  if (D.refsKey === key && document.activeElement && D.refs.contains(document.activeElement)) return;
+  D.refsKey = key;
+  const links = Array.isArray(p.links) ? p.links : [];
+  const save = arr => upd({ links: arr });
+  const rows = links.map((l, n) => {
+    const kind = h('select', { class: 'f', style: 'width:auto', disabled: !w, 'aria-label': 'Tipo', onchange: () => save(links.map((x, k) => k === n ? { ...x, type: kind.value } : x)) },
+      h('option', { value: 'ref', text: 'Referencia externa' }), h('option', { value: 'drive', text: 'Documento de Drive' }));
+    kind.value = l.type === 'drive' ? 'drive' : 'ref';
+    const url = h('input', { class: 'f', type: 'url', placeholder: 'https://…', value: l.url || '', disabled: !w, 'aria-label': 'Enlace', onchange: () => save(links.map((x, k) => k === n ? { ...x, url: url.value.trim() } : x)) });
+    const note = h('textarea', { class: 'f', style: 'min-height:60px', placeholder: l.type === 'drive' ? 'De qué trata el documento' : 'Cómo lo ajustamos a Neostar', disabled: !w, 'aria-label': 'Cómo ajustarlo a Neostar', onchange: () => save(links.map((x, k) => k === n ? { ...x, note: note.value.trim() } : x)) });
+    note.value = l.note || '';
+    const safe = /^https?:\/\//i.test(l.url || '');
+    return h('div', { style: 'border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px' },
+      h('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, kind,
+        safe ? h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer', style: 'color:var(--accent);font-weight:700', text: 'Abrir enlace ↗' }) : null,
+        w ? h('button', { class: 'btn ghost', type: 'button', style: 'margin-left:auto', onclick: () => save(links.filter((_, k) => k !== n)) }, icon('trash'), 'Quitar') : null),
+      url, note);
+  });
+  D.refs.replaceChildren(...rows, w ? h('button', { class: 'btn', type: 'button', onclick: () => save([...links, { type: 'ref', url: '', note: '' }]) }, icon('plus'), 'Agregar referencia o documento') : (rows.length ? '' : h('p', { style: 'color:var(--muted);margin:0', text: 'Sin referencias.' })));
+}
+async function saveCopy() {
+  const p = pieces.get(S.open); if (!p) return;
+  const caption = D.cap.value.trim();
+  if (caption === (p.caption || '')) return;
+  const patch = { caption };
+  if (p.copy_ok) { patch.copy_ok = false; patch.copy_ok_by = null; patch.copy_ok_at = null; }
+  await upd(patch);
+  if (p.copy_ok) { await event('stage', 'cambió el copy: vuelve a necesitar COPY OK'); toast('El copy cambió: hay que volver a marcar COPY OK.'); }
+}
+async function toggleCopyOk() {
+  const p = pieces.get(S.open); if (!p || !canWrite) return;
+  if (p.copy_ok) { await upd({ copy_ok: false, copy_ok_by: null, copy_ok_at: null }); await event('stage', 'quitó el COPY OK'); return; }
+  if (!(p.caption || '').trim()) return;
+  await upd({ copy_ok: true, copy_ok_by: me, copy_ok_at: new Date().toISOString() });
+  await event('stage', 'marcó COPY OK: el copy está listo para programar');
 }
 async function event(kind, text, images) {
   const { error } = await supabase.from('planner_comments').insert({ piece_id: S.open, kind, text: text || '', images: images || [], author_id: me });

@@ -688,6 +688,7 @@ function buildDetail(id) {
   D.attach = h('button', { class: 'btn', type: 'button', onclick: () => D.file.click() }, icon('image'), 'Adjuntar imágenes');
   const mk = (n, f) => h('button', { class: 'btn', type: 'button', disabled: !list[i + n], onclick: () => nav(n), 'aria-label': n < 0 ? 'Pieza anterior' : 'Pieza siguiente', style: 'width:40px;padding:0' }, icon(f));
   D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Eliminar pieza');
+  D.next = h('button', { class: 'btn', type: 'button', id: 'd-next', title: 'Pasa la pieza al mes siguiente (mismo día, o el próximo día hábil)', onclick: nextMonth }, icon('right'), 'PASAR AL PRÓXIMO MES');
   $('#detail').replaceChildren(
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => closeDetail(), style: 'padding:0 8px' }, icon('left'), 'Volver al calendario'),
@@ -696,7 +697,7 @@ function buildDetail(id) {
       D.media,
       h('div', { style: 'min-width:0;display:flex;flex-direction:column;gap:14px' },
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' }, D.tags, D.pill),
-        h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted)' }, icon('cal'), 'Se publica el', D.date),
+        h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted);flex-wrap:wrap' }, icon('cal'), 'Se publica el', D.date, D.next),
         D.title, D.ideaDet, D.copyBox,
         h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg),
         h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, D.ok, D.chg), D.undo,
@@ -738,7 +739,7 @@ function refreshDetail() {
   });
   D.msg.textContent = STAGE_MSG[sg];
   D.ok.disabled = !w || st === 'aprobada'; D.chg.disabled = !w; D.undo.hidden = !w || st === 'pendiente';
-  D.txt.disabled = !w; D.send.disabled = !w; D.attach.hidden = !w; D.del.hidden = !w;
+  D.next.hidden = !w; D.txt.disabled = !w; D.send.disabled = !w; D.attach.hidden = !w; D.del.hidden = !w;
   const key = JSON.stringify([p.images || [], p.id, p.title, p.type, w]);
   if (key !== D.mediaKey) { D.mediaKey = key; drawMedia(p); }
 }
@@ -792,6 +793,20 @@ function drawRefs(p, w) {
       url, page, note);
   });
   D.refs.replaceChildren(...rows, w ? h('button', { class: 'btn', type: 'button', onclick: () => save([...links, { type: 'ref', url: '', note: '' }]) }, icon('plus'), 'Agregar referencia o documento') : (rows.length ? '' : h('p', { style: 'color:var(--muted);margin:0', text: 'Sin referencias.' })));
+}
+async function nextMonth() {
+  const p = pieces.get(S.open); if (!p || !canWrite || !p.date) return;
+  const [y, m, d] = p.date.split('-').map(Number);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const last = new Date(ny, nm, 0).getDate();
+  const dt = new Date(ny, nm - 1, Math.min(d, last));
+  while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
+  const nd = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+  const old = p.date;
+  await event('stage', 'pasó la pieza al próximo mes: ' + lblDateLong(old) + ' → ' + lblDateLong(nd));
+  await upd({ date: nd });
+  toast('Pieza pasada a ' + lblDateLong(nd) + '. Para verla, andá a ese mes.');
+  closeDetail();
 }
 async function saveCopy() {
   const p = pieces.get(S.open); if (!p) return;

@@ -688,7 +688,7 @@ function buildDetail(id) {
   D.attach = h('button', { class: 'btn', type: 'button', onclick: () => D.file.click() }, icon('image'), 'Adjuntar imágenes');
   const mk = (n, f) => h('button', { class: 'btn', type: 'button', disabled: !list[i + n], onclick: () => nav(n), 'aria-label': n < 0 ? 'Pieza anterior' : 'Pieza siguiente', style: 'width:40px;padding:0' }, icon(f));
   D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Eliminar pieza');
-  D.next = h('button', { class: 'btn', type: 'button', id: 'd-next', title: 'Pasa la pieza al mes siguiente (mismo día, o el próximo día hábil)', onclick: nextMonth }, icon('right'), 'PASAR AL PRÓXIMO MES');
+  D.next = h('button', { class: 'btn', type: 'button', id: 'd-next', title: 'Pasa la pieza al primer hueco libre del mes siguiente en esta cuenta', onclick: nextMonth }, icon('right'), 'PASAR AL PRÓXIMO MES');
   $('#detail').replaceChildren(
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => closeDetail(), style: 'padding:0 8px' }, icon('left'), 'Volver al calendario'),
@@ -794,18 +794,38 @@ function drawRefs(p, w) {
   });
   D.refs.replaceChildren(...rows, w ? h('button', { class: 'btn', type: 'button', onclick: () => save([...links, { type: 'ref', url: '', note: '' }]) }, icon('plus'), 'Agregar referencia o documento') : (rows.length ? '' : h('p', { style: 'color:var(--muted);margin:0', text: 'Sin referencias.' })));
 }
-async function nextMonth() {
-  const p = pieces.get(S.open); if (!p || !canWrite || !p.date) return;
+function freeSlot(p) {
   const [y, m, d] = p.date.split('-').map(Number);
   const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
   const last = new Date(ny, nm, 0).getDate();
+  const iso = dt => dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+  const mates = [...pieces.values()].filter(x => x.id !== p.id && x.brand === p.brand && (x.type || 'feed') === (p.type || 'feed') && x.date);
+  const taken = new Set(mates.map(x => x.date));
+  const days = [];
+  for (let k = 1; k <= last; k++) { const dt = new Date(ny, nm - 1, k); if (dt.getDay() !== 0 && dt.getDay() !== 6) days.push(dt); }
+  const monday = dt => { const c = new Date(dt); c.setDate(c.getDate() - ((c.getDay() + 6) % 7)); return iso(c); };
+  const perWeek = {};
+  mates.forEach(x => { const [yy, mm, dd] = x.date.split('-').map(Number); const w = monday(new Date(yy, mm - 1, dd)); perWeek[w] = (perWeek[w] || 0) + 1; });
+  const cap = (p.type || 'feed') === 'story' ? 99 : 2;
+  const want = new Date(y, m - 1, d).getDay();
+  const weeks = [...new Set(days.map(monday))];
+  for (const w of weeks) {
+    if ((perWeek[w] || 0) >= cap) continue;
+    const free = days.filter(dt => monday(dt) === w && !taken.has(iso(dt)));
+    if (!free.length) continue;
+    return { date: iso(free.find(dt => dt.getDay() === want) || free[0]), free: true };
+  }
   const dt = new Date(ny, nm - 1, Math.min(d, last));
   while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
-  const nd = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+  return { date: iso(dt), free: false };
+}
+async function nextMonth() {
+  const p = pieces.get(S.open); if (!p || !canWrite || !p.date) return;
+  const { date: nd, free } = freeSlot(p);
   const old = p.date;
   await event('stage', 'pasó la pieza al próximo mes: ' + lblDateLong(old) + ' → ' + lblDateLong(nd));
   await upd({ date: nd });
-  toast('Pieza pasada a ' + lblDateLong(nd) + '. Para verla, andá a ese mes.');
+  toast('Pieza pasada a ' + lblDateLong(nd) + (free ? '.' : ' (el mes no tenía lugar libre: quedó en el mismo día, revisá que no se pise).') + ' Para verla, andá a ese mes.');
   closeDetail();
 }
 async function saveCopy() {

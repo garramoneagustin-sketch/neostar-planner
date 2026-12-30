@@ -378,10 +378,48 @@ function renderKpis() {
   const l = curPieces();
   const a = l.filter(p => p.status === 'aprobada').length, c = l.filter(p => p.status === 'cambios').length, p = l.length - a - c;
   const pct = l.length ? Math.round(a / l.length * 100) : 0;
-  const k = (t, v, cls, extra) => h('div', { class: 'kpi' }, h('small', { text: t }), h('b', { class: cls, text: v }), extra);
+  const k = (t, v, cls, extra, kind) => h(kind ? 'button' : 'div', { class: 'kpi' + (kind ? ' kpi-b' : ''), type: kind ? 'button' : null, title: kind ? 'Ver la lista' : null, onclick: kind ? () => openList(kind) : null }, h('small', { text: t }), h('b', { class: cls, text: v }), extra);
   $('#kpis').replaceChildren(
     k('Aprobación del mes', pct + '%', 'c-acc', h('div', { class: 'bar' }, h('i', { style: 'width:' + pct + '%' }))),
-    k('Aprobadas', a, 'c-ok'), k('Pendientes', p, ''), k('Cambios pedidos', c, 'c-warn'), k('Con comentarios', l.filter(x => ccount.get(x.id)).length, 'c-warn'));
+    k('Aprobadas', a, 'c-ok', null, 'aprobada'), k('Pendientes', p, '', null, 'pendiente'), k('Cambios pedidos', c, 'c-warn', null, 'cambios'), k('Con comentarios', l.filter(x => ccount.get(x.id)).length, 'c-warn', null, 'comentarios'));
+}
+const LISTT = { aprobada: 'Aprobadas', pendiente: 'Pendientes', cambios: 'Cambios pedidos', comentarios: 'Con comentarios' };
+async function openList(kind) {
+  const l = curPieces().filter(x => kind === 'comentarios' ? ccount.get(x.id) : (x.status || 'pendiente') === kind);
+  const box = h('div');
+  const needC = kind === 'cambios' || kind === 'comentarios';
+  let cm = {};
+  if (needC && l.length) {
+    const { data } = await supabase.from('planner_comments').select('*').in('piece_id', l.map(x => x.id)).in('kind', ['comment', 'change']).order('created_at', { ascending: true }).range(0, 9999);
+    (data || []).forEach(c => (cm[c.piece_id] = cm[c.piece_id] || []).push(c));
+    await needNames((data || []).map(c => c.author_id));
+  }
+  const brandName = b => (BRANDS.find(x => x[0] === b) || [, b])[1];
+  const thumb = p => { const t = h('div', { class: 'lthumb', style: 'background:' + PH[hashN(p.id) % PH.length] }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' })); return t; };
+  const showList = () => box.replaceChildren(l.length ? h('div', { class: 'plist' }, l.map(p => {
+    const last = (cm[p.id] || []).slice(-1)[0];
+    return h('button', { class: 'prow', type: 'button', onclick: () => showOne(p) }, thumb(p),
+      h('div', { style: 'min-width:0;flex:1;text-align:left' }, h('b', { text: p.title || 'Pieza' }),
+        h('div', { class: 'psub', text: brandName(p.brand) + ' · ' + lblDateLong(p.date) + ' · ' + (p.type === 'story' ? 'Story' : 'Feed') }),
+        last ? h('div', { class: 'plast', text: nameOf(last.author_id) + ': ' + (last.text || '(imagen)') }) : null),
+      cm[p.id] ? h('span', { class: 'cmt-b' }, icon('chat', 12), ' ' + cm[p.id].length) : null);
+  })) : h('p', { style: 'color:var(--muted);margin:0', text: 'No hay piezas en esta lista este mes.' }));
+  const showOne = p => {
+    box.replaceChildren(
+      h('button', { class: 'btn ghost', type: 'button', style: 'margin-bottom:12px', onclick: showList }, icon('left'), 'Volver a la lista'),
+      h('div', { class: 'pone', 'data-id': p.id }, thumb(p),
+        h('div', { style: 'min-width:0' }, h('h3', { style: 'margin:0 0 4px', text: p.title || 'Pieza' }),
+          h('div', { class: 'psub', text: brandName(p.brand) + ' · ' + lblDateLong(p.date) + ' · ' + STAGES[p.stage || 0] }),
+          h('span', { class: 'pill ' + (p.status || 'pendiente'), text: STATUS[p.status || 'pendiente'] }))),
+      (p.images || []).length > 1 ? h('div', { class: 'imgs' }, p.images.slice(1).map(i => h('img', { src: imgUrl(i), alt: '' }))) : null,
+      p.caption ? h('p', { class: 'txt', style: 'white-space:pre-wrap', text: p.caption }) : (p.idea ? h('p', { class: 'txt', style: 'white-space:pre-wrap;color:var(--muted)', text: p.idea }) : null),
+      h('h4', { style: 'margin:14px 0 8px', text: 'Cambios pedidos y comentarios' }),
+      ...((cm[p.id] || []).length ? cm[p.id].map(comment) : [h('p', { style: 'color:var(--muted);margin:0', text: 'Sin comentarios.' })]));
+  };
+  showList();
+  modal(LISTT[kind] + ' (' + l.length + ')', box, close => [
+    h('button', { class: 'btn ghost', type: 'button', text: 'Cerrar', onclick: close }),
+    h('button', { class: 'btn pri', type: 'button', text: 'Abrir pieza', onclick: () => { const cur = box.querySelector('.pone'); const id = cur && cur.dataset.id; if (id) { close(); openPiece(id); } else toast('Elegí una pieza de la lista.'); } })]);
 }
 function tile(p, i) {
   const t = h('div', { class: 'tile', style: 'background:' + PH[hashN(p.id) % PH.length] });

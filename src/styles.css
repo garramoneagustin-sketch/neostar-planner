@@ -128,3 +128,15 @@ body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
 .chip.cok{box-shadow:inset 3px 0 0 #2fbf71}
 .cmt-b{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:800;color:#ffb48f;background:#2a1a10;border:1px solid #6a3a22;border-radius:999px;padding:1px 8px}
 .chip.hascm{outline:1px solid #ffb48f}
+
+.kpi-b{cursor:pointer;text-align:left;font:inherit;color:inherit;transition:border-color .15s,transform .15s}
+.kpi-b:hover{border-color:var(--acc,#d7222e);transform:translateY(-1px)}
+.plist{display:flex;flex-direction:column;gap:8px}
+.prow{display:flex;gap:12px;align-items:center;width:100%;background:var(--bg,#0d0d0f);border:1px solid var(--line);border-radius:12px;padding:10px;color:inherit;font:inherit;cursor:pointer}
+.prow:hover{border-color:var(--acc,#d7222e)}
+.lthumb{width:56px;height:56px;border-radius:8px;overflow:hidden;flex:none;display:grid;place-items:center}
+.lthumb img{width:100%;height:100%;object-fit:cover}
+.psub{color:var(--muted);font-size:12px;margin:2px 0 4px}
+.plast{font-size:13px;color:var(--text);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pone{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}
+.pone .lthumb{width:120px;height:120px}

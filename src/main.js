@@ -711,8 +711,11 @@ function buildDetail(id) {
   D.copyBox = h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     h('label', { for: 'd-cap', style: 'font-weight:700;font-size:14px', text: 'Copy de la publicación' }), D.cap,
     h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, D.copyOk, D.copyInfo));
-  D.stages = h('div', { style: 'display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);padding-bottom:2px', role: 'group', 'aria-label': 'Estado de producción' },
-    STAGES.map((s, n) => h('button', { type: 'button', 'data-n': n, style: 'flex:none;border:0;background:transparent;padding:8px 10px;font-weight:600;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-3px', onclick: () => setStage(n), text: s })));
+  D.stages = h('div', { class: 'stg-track', role: 'list', 'aria-label': 'Estado de producción' },
+    STAGES.map((st, n) => h('span', { class: 'stg-dot', 'data-n': n, role: 'listitem', text: st })));
+  D.advance = h('button', { class: 'btn pri', type: 'button', onclick: () => { const q = pieces.get(S.open); if (q) setStage((q.stage || 0) + 1); } });
+  D.retreat = h('button', { class: 'btn ghost', type: 'button', onclick: () => { const q = pieces.get(S.open); if (q) setStage((q.stage || 0) - 1); } });
+  D.hist = h('details', { class: 'hist' }, h('summary', {}), h('div', { class: 'histl' }));
   D.msg = h('p', { style: 'margin:10px 0 0;font-style:italic;color:var(--muted)' });
   D.ok = h('button', { class: 'btn pri', type: 'button', style: 'flex:1', onclick: approve }, icon('check'), 'Aprobar');
   D.chg = h('button', { class: 'btn', type: 'button', style: 'flex:1', onclick: askChanges }, icon('chat'), 'Pedir cambios');
@@ -737,11 +740,12 @@ function buildDetail(id) {
         h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap' }, D.tags, D.pill),
         h('div', { style: 'display:flex;align-items:center;gap:10px;color:var(--muted);flex-wrap:wrap' }, icon('cal'), 'Se publica el', D.date, D.next),
         D.title, D.ideaDet, D.copyBox,
-        h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg),
+        h('div', {}, h('h3', { style: 'margin:0 0 8px;font-size:15px', text: 'Estado de producción' }), D.stages, D.msg, h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, D.advance, D.retreat)),
         h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, D.ok, D.chg), D.undo,
         h('div', { style: 'border-top:1px solid var(--line);padding-top:14px' },
           h('h3', { style: 'margin:0 0 6px;font-size:15px', text: 'Comentarios' }), D.list, D.txt, D.pics,
           h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px' }, D.attach, D.file, D.send)),
+        D.hist,
         h('div', { style: 'display:flex;justify-content:flex-end' }, D.del))));
   D.mediaKey = null;
   refreshDetail(); renderComments();
@@ -769,12 +773,13 @@ function refreshDetail() {
   D.copyOk.replaceChildren(ok ? icon('check') : '', ok ? 'COPY OK' : 'COPY OK');
   D.copyOk.disabled = !w || (!ok && !hasCopy); D.copyOk.setAttribute('aria-pressed', ok);
   D.copyInfo.textContent = ok ? 'Copy aprobado' + (p.copy_ok_at ? ' el ' + new Date(p.copy_ok_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) : '') + ': listo para programar.' : (hasCopy ? 'Cuando el copy esté bien, marcalo para que Mailen lo programe.' : 'Escribí el copy para poder marcarlo.');
-  D.stages.querySelectorAll('button').forEach(b => {
-    const n = +b.dataset.n, on = n === sg;
-    b.style.color = on ? 'var(--text)' : 'var(--muted)';
-    b.style.borderBottomColor = on ? 'var(--accent)' : 'transparent';
-    b.disabled = !w; b.setAttribute('aria-pressed', on);
+  D.stages.querySelectorAll('.stg-dot').forEach(b => {
+    const n = +b.dataset.n;
+    b.className = 'stg-dot' + (n < sg ? ' done' : n === sg ? ' on' : '');
   });
+  const last = STAGES.length - 1;
+  D.advance.hidden = !w || sg >= last; D.advance.replaceChildren(icon('right'), 'Pasar a ' + (STAGES[sg + 1] || '').toLowerCase());
+  D.retreat.hidden = !w || sg <= 0; D.retreat.replaceChildren(icon('left'), 'Volver a ' + (STAGES[sg - 1] || '').toLowerCase());
   D.msg.textContent = STAGE_MSG[sg];
   D.ok.disabled = !w || st === 'aprobada'; D.chg.disabled = !w; D.undo.hidden = !w || st === 'pendiente';
   D.next.hidden = !w; D.txt.disabled = !w; D.send.disabled = !w; D.attach.hidden = !w; D.del.hidden = !w;
@@ -797,7 +802,11 @@ function drawMedia(p) {
 }
 function renderComments() {
   if (!D.list || !S.open) return;
-  D.list.replaceChildren(...(comments.length ? comments.map(comment) : [h('p', { style: 'color:var(--muted);margin:0 0 10px', text: 'Todavía no hay comentarios.' })]));
+  const cm = comments.filter(c => c.kind === 'comment' || c.kind === 'change'), ev = comments.filter(c => !(c.kind === 'comment' || c.kind === 'change'));
+  D.list.replaceChildren(...(cm.length ? cm.map(comment) : [h('p', { style: 'color:var(--muted);margin:0 0 10px', text: 'Todavía no hay comentarios.' })]));
+  D.hist.hidden = !ev.length;
+  D.hist.querySelector('summary').textContent = 'Historial de movimientos (' + ev.length + ')';
+  D.hist.querySelector('.histl').replaceChildren(...ev.slice().reverse().map(comment));
 }
 
 /* ---- acciones sobre una pieza ---- */

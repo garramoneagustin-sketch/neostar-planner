@@ -140,3 +140,11 @@ body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
 .plast{font-size:13px;color:var(--text);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pone{display:flex;gap:14px;align-items:flex-start;margin-bottom:12px}
 .pone .lthumb{width:120px;height:120px}
+
+.stg-track{display:flex;gap:6px;flex-wrap:wrap}
+.stg-dot{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.stg-dot.done{color:var(--text);background:rgba(255,255,255,.06)}
+.stg-dot.on{color:#fff;background:var(--accent,#d7222e);border-color:var(--accent,#d7222e)}
+.hist{border-top:1px solid var(--line);padding-top:10px}
+.hist summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
+.histl{max-height:260px;overflow:auto;margin-top:6px}

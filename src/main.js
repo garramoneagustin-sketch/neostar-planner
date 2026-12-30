@@ -109,7 +109,7 @@ const curPieces = () => monthPieces(S.brand, S.y, S.m);
 function monthPieces(brand, y, m) {
   const k = ym(y, m);
   return [...pieces.values()]
-    .filter(p => p.brand === brand && (p.date || '').startsWith(k))
+    .filter(p => !p.deleted_at && p.brand === brand && (p.date || '').startsWith(k))
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created_at || '').localeCompare(b.created_at || ''));
 }
 const nameOf = id => names[id] || 'Alguien';
@@ -251,7 +251,7 @@ const APP_HTML = `
   <section class="kpis" id="kpis" aria-label="Resumen del mes"></section>
   <div class="tools">
     <div class="seg" role="group" aria-label="Vista" id="seg"></div>
-    <button class="btn pri" id="newBtn" type="button"></button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="trashBtn" type="button" title="Piezas eliminadas: se pueden restaurar"></button><button class="btn pri" id="newBtn" type="button"></button></div>
   </div>
   <div id="viewBox"></div>
   <section class="notes" aria-labelledby="notesH">
@@ -299,6 +299,7 @@ function buildHeader() {
   $('#nextM').append(icon('right'));
   $('#todayBtn').append(icon('cal'), ' Hoy');
   $('#newBtn').append(icon('plus'), ' Nueva pieza');
+  $('#trashBtn').onclick = openTrash; syncTrash();
   $('#outBtn').append(icon('out'));
   $('#outBtn').style.cssText = 'width:40px;padding:0;justify-content:center';
   $('#whoName').textContent = (profile && (profile.full_name || profile.email)) || '';
@@ -367,7 +368,7 @@ async function loadComments(id) {
 }
 function renderData() {
   if (!$('#viewBox')) return;
-  renderKpis(); renderView(); renderNotes(); syncHeader();
+  renderKpis(); renderView(); renderNotes(); syncHeader(); syncTrash();
   if (S.open) refreshDetail();
 }
 
@@ -728,7 +729,7 @@ function buildDetail(id) {
   D.send = h('button', { class: 'btn pri', type: 'button', onclick: sendComment }, 'Comentar');
   D.attach = h('button', { class: 'btn', type: 'button', onclick: () => D.file.click() }, icon('image'), 'Adjuntar imágenes');
   const mk = (n, f) => h('button', { class: 'btn', type: 'button', disabled: !list[i + n], onclick: () => nav(n), 'aria-label': n < 0 ? 'Pieza anterior' : 'Pieza siguiente', style: 'width:40px;padding:0' }, icon(f));
-  D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Eliminar pieza');
+  D.del = h('button', { class: 'btn ghost', type: 'button', onclick: askDelete, id: 'd-del' }, icon('trash'), 'Mandar a la papelera');
   D.next = h('button', { class: 'btn', type: 'button', id: 'd-next', title: 'Pasa la pieza al primer hueco libre del mes siguiente en esta cuenta', onclick: nextMonth }, icon('right'), 'PASAR AL PRÓXIMO MES');
   $('#detail').replaceChildren(
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:12px' },
@@ -846,7 +847,7 @@ function freeSlot(p) {
   const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
   const last = new Date(ny, nm, 0).getDate();
   const iso = dt => dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
-  const mates = [...pieces.values()].filter(x => x.id !== p.id && x.brand === p.brand && (x.type || 'feed') === (p.type || 'feed') && x.date);
+  const mates = [...pieces.values()].filter(x => !x.deleted_at && x.id !== p.id && x.brand === p.brand && (x.type || 'feed') === (p.type || 'feed') && x.date);
   const taken = new Set(mates.map(x => x.date));
   const days = [];
   for (let k = 1; k <= last; k++) { const dt = new Date(ny, nm - 1, k); if (dt.getDay() !== 0 && dt.getDay() !== 6) days.push(dt); }
@@ -929,13 +930,44 @@ async function sendComment() {
 function askDelete() {
   const p = pieces.get(S.open);
   if (!p) return;
-  confirmBox('Eliminar pieza', 'Se borra «' + (p.title || 'esta pieza') + '» con todos sus comentarios. No se puede deshacer.', 'Eliminar', async () => {
-    const id = S.open, paths = p.images || [];
-    const { error } = await supabase.from('planner_pieces').delete().eq('id', id);
-    if (error) { fail(error, 'No se pudo eliminar'); return; }
-    if (paths.length) supabase.storage.from(BUCKET).remove(paths);
-    pieces.delete(id); closeDetail();
+  confirmBox('Mandar a la papelera', '«' + (p.title || 'Esta pieza') + '» sale del calendario y de la grilla. Los comentarios se conservan y la podés restaurar desde la Papelera.', 'Mandar a la papelera', async () => {
+    const id = S.open, at = new Date().toISOString();
+    const { error } = await supabase.from('planner_pieces').update({ deleted_at: at, deleted_by: me }).eq('id', id);
+    if (error) { fail(error, 'No se pudo mandar a la papelera'); return; }
+    pieces.set(id, { ...p, deleted_at: at, deleted_by: me });
+    toast('Pieza enviada a la papelera.'); closeDetail();
   });
+}
+function openTrash() {
+  const box = h('div');
+  const brandName = b => (BRANDS.find(x => x[0] === b) || [, b])[1];
+  const draw = () => {
+    const l = [...pieces.values()].filter(p => p.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
+    box.replaceChildren(l.length ? h('div', { class: 'plist' }, l.map(p => {
+      const t = h('div', { class: 'lthumb', style: 'background:' + PH[hashN(p.id) % PH.length] }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' }));
+      return h('div', { class: 'prow', style: 'cursor:default' }, t,
+        h('div', { style: 'min-width:0;flex:1' }, h('b', { text: p.title || 'Pieza' }),
+          h('div', { class: 'psub', text: brandName(p.brand) + ' · ' + lblDateLong(p.date) + ' · eliminada por ' + nameOf(p.deleted_by) + ' el ' + new Date(p.deleted_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) })),
+        canWrite ? h('button', { class: 'btn pri', type: 'button', text: 'Restaurar', onclick: async () => {
+          const { error } = await supabase.from('planner_pieces').update({ deleted_at: null, deleted_by: null }).eq('id', p.id);
+          if (error) { fail(error, 'No se pudo restaurar'); return; }
+          pieces.set(p.id, { ...p, deleted_at: null, deleted_by: null }); toast('Pieza restaurada.'); draw(); renderData(); syncTrash();
+        } }) : null,
+        canWrite ? h('button', { class: 'btn ghost', type: 'button', title: 'Eliminar para siempre', onclick: () => confirmBox('Eliminar para siempre', '«' + (p.title || 'Pieza') + '» se borra con todos sus comentarios. No se puede deshacer.', 'Eliminar para siempre', async () => {
+          const { error } = await supabase.from('planner_pieces').delete().eq('id', p.id);
+          if (error) { fail(error, 'No se pudo eliminar'); return; }
+          if ((p.images || []).length) supabase.storage.from(BUCKET).remove(p.images);
+          pieces.delete(p.id); draw(); syncTrash();
+        }) }, icon('trash')) : null);
+    })) : h('p', { style: 'color:var(--muted);margin:0', text: 'La papelera está vacía.' }));
+  };
+  draw();
+  modal('Papelera', box, close => [h('button', { class: 'btn ghost', type: 'button', text: 'Cerrar', onclick: close })]);
+}
+function syncTrash() {
+  const b = $('#trashBtn'); if (!b) return;
+  const n = [...pieces.values()].filter(p => p.deleted_at).length;
+  b.replaceChildren(icon('trash'), ' Papelera' + (n ? ' (' + n + ')' : ''));
 }
 
 initAuth();

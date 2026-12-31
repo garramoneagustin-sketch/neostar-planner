@@ -152,3 +152,11 @@ body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
 .swatches{display:flex;gap:8px;justify-content:center;margin-top:10px}
 .sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent,#d7222e)}
+
+.nbadge{background:var(--accent,#d7222e);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:6px}
+.nfilters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.nf{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
+.nf.on{color:#fff;background:var(--accent,#d7222e);border-color:var(--accent,#d7222e)}
+.ntag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.n-aprobada{color:#46c37b;border-color:#46c37b}.n-cambios{color:#ffb066;border-color:#ffb066}.n-archivos{color:#8fd8cc;border-color:#8fd8cc}
+.prow.fresh{border-color:var(--accent,#d7222e)}

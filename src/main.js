@@ -252,7 +252,7 @@ const APP_HTML = `
   <section class="kpis" id="kpis" aria-label="Resumen del mes"></section>
   <div class="tools">
     <div class="seg" role="group" aria-label="Vista" id="seg"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="trashBtn" type="button" title="Piezas eliminadas: se pueden restaurar"></button><button class="btn pri" id="newBtn" type="button"></button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="newsBtn" type="button" title="Cargas de archivos, cambios de estado, aprobaciones"></button><button class="btn ghost" id="trashBtn" type="button" title="Piezas eliminadas: se pueden restaurar"></button><button class="btn pri" id="newBtn" type="button"></button></div>
   </div>
   <div id="viewBox"></div>
   <section class="notes" aria-labelledby="notesH">
@@ -279,9 +279,9 @@ function startApp() {
   loadNames();
   loadPieces();
   loadNotes();
-  loadCCounts();
+  loadCCounts(); loadNews();
   const sPieces = debounce(loadPieces, 250), sNotes = debounce(loadNotes, 250);
-  const sComments = debounce(() => { loadCCounts(); if (S.open) loadComments(S.open); }, 250);
+  const sComments = debounce(() => { loadCCounts(); loadNews(); if (S.open) loadComments(S.open); }, 250);
   channel = supabase.channel('planner-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_pieces' }, sPieces)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'planner_comments' }, sComments)
@@ -300,7 +300,7 @@ function buildHeader() {
   $('#nextM').append(icon('right'));
   $('#todayBtn').append(icon('cal'), ' Hoy');
   $('#newBtn').append(icon('plus'), ' Nueva pieza');
-  $('#trashBtn').onclick = openTrash; syncTrash();
+  $('#trashBtn').onclick = openTrash; syncTrash(); $('#newsBtn').onclick = openNews;
   $('#outBtn').append(icon('out'));
   $('#outBtn').style.cssText = 'width:40px;padding:0;justify-content:center';
   $('#whoName').textContent = (profile && (profile.full_name || profile.email)) || '';
@@ -369,7 +369,7 @@ async function loadComments(id) {
 }
 function renderData() {
   if (!$('#viewBox')) return;
-  renderKpis(); renderView(); renderNotes(); syncHeader(); syncTrash();
+  renderKpis(); renderView(); renderNotes(); syncHeader(); syncTrash(); syncNews();
   if (S.open) refreshDetail();
 }
 
@@ -384,6 +384,45 @@ function renderKpis() {
   $('#kpis').replaceChildren(
     k('Aprobación del mes', pct + '%', 'c-acc', h('div', { class: 'bar' }, h('i', { style: 'width:' + pct + '%' }))),
     k('Aprobadas', a, 'c-ok', null, 'aprobada'), k('Pendientes', p, '', null, 'pendiente'), k('Cambios pedidos', c, 'c-warn', null, 'cambios'), k('Con comentarios', l.filter(x => ccount.get(x.id)).length, 'c-warn', null, 'comentarios'));
+}
+const NEWS_KEY = 'planner_news_seen';
+let news = [];
+const newsKind = c => c.kind === 'approve' ? 'aprobada' : c.kind === 'change' ? 'cambios'
+  : (c.images && c.images.length) || /^(subió|creó la pieza)/.test(c.text || '') ? 'archivos'
+  : c.kind === 'stage' && /^movió la pieza|^volvió la pieza/.test(c.text || '') ? 'estados' : c.kind === 'comment' ? 'comentarios' : 'otros';
+async function loadNews() {
+  const { data, error } = await supabase.from('planner_comments').select('id,piece_id,kind,text,images,author_id,created_at').order('created_at', { ascending: false }).limit(150);
+  if (error) return;
+  news = data; await needNames(data.map(c => c.author_id)); syncNews();
+}
+const newsUnread = () => { let seen = ''; try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (e) {} return news.filter(c => c.created_at > seen && c.author_id !== me && pieces.get(c.piece_id) && !pieces.get(c.piece_id).deleted_at).length; };
+function syncNews() {
+  const b = $('#newsBtn'); if (!b) return;
+  const n = newsUnread();
+  b.replaceChildren(icon('chat'), ' Novedades', n ? h('span', { class: 'nbadge', text: n > 99 ? '99+' : n }) : '');
+}
+const NEWS_F = [['todo', 'Todo'], ['archivos', 'Archivos'], ['estados', 'Estados'], ['aprobada', 'Aprobadas'], ['cambios', 'Cambios pedidos'], ['comentarios', 'Comentarios']];
+const NEWS_LBL = { archivos: 'Archivos', estados: 'Estado', aprobada: 'Aprobada', cambios: 'Cambios pedidos', comentarios: 'Comentario', otros: 'Edición' };
+function openNews() {
+  let seen = ''; try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (e) {}
+  let f = 'todo';
+  const box = h('div'), bar = h('div', { class: 'nfilters' }), list = h('div', { class: 'plist' });
+  let close;
+  const draw = () => {
+    bar.replaceChildren(...NEWS_F.map(([k, t]) => h('button', { type: 'button', class: 'nf' + (f === k ? ' on' : ''), text: t, onclick: () => { f = k; draw(); } })));
+    const rows = news.filter(c => { const p = pieces.get(c.piece_id); return p && !p.deleted_at && (f === 'todo' || newsKind(c) === f); }).slice(0, 60);
+    list.replaceChildren(...(rows.length ? rows.map(c => {
+      const p = pieces.get(c.piece_id), k = newsKind(c), fresh = c.created_at > seen && c.author_id !== me;
+      return h('button', { class: 'prow' + (fresh ? ' fresh' : ''), type: 'button', onclick: () => { close(); S.brand = p.brand; if (p.date) { const [y, m] = p.date.split('-').map(Number); S.y = y; S.m = m; } go(); openPiece(p.id); } },
+        h('div', { style: 'min-width:0;flex:1;text-align:left' },
+          h('div', {}, h('span', { class: 'ntag n-' + k, text: NEWS_LBL[k] }), h('b', { text: ' ' + nameOf(c.author_id) }), ' ' + (c.text || (c.images && c.images.length ? 'adjuntó ' + c.images.length + ' imagen(es)' : ''))),
+          h('div', { class: 'psub', text: (p.title || 'Pieza') + ' · ' + brandName(p.brand) + ' · ' + lblTime(c.created_at) })));
+    }) : [h('p', { style: 'color:var(--muted);margin:0', text: 'No hay novedades en esta categoría.' })]));
+  };
+  box.append(bar, list); draw();
+  close = modal('Novedades', box, cl => [h('button', { class: 'btn ghost', type: 'button', text: 'Cerrar', onclick: cl })]);
+  try { localStorage.setItem(NEWS_KEY, new Date().toISOString()); } catch (e) {}
+  syncNews();
 }
 const LISTT = { aprobada: 'Aprobadas', pendiente: 'Pendientes', cambios: 'Cambios pedidos', comentarios: 'Con comentarios' };
 async function openList(kind) {
@@ -650,10 +689,11 @@ function openNew(pre) {
       if (!dt.value) { err.textContent = 'Elegí la fecha de publicación.'; return; }
       save.disabled = true; save.textContent = 'Guardando…';
       const imgs = files.files && files.files.length ? await uploadImages([...files.files], brand.value) : [];
-      const { error } = await supabase.from('planner_pieces').insert({
+      const { data: made, error } = await supabase.from('planner_pieces').insert({
         brand: brand.value, type: type.value, format: fmt.value, category: cat.value,
         title: ttl.value.trim(), caption: cap.value.trim(), date: dt.value, images: imgs, created_by: me
-      });
+      }).select('id').single();
+      if (!error && made) await supabase.from('planner_comments').insert({ piece_id: made.id, kind: 'stage', text: 'creó la pieza' + (imgs.length ? ' con ' + imgs.length + ' imagen' + (imgs.length > 1 ? 'es' : '') : ''), author_id: me });
       if (error) { fail(error, 'No se pudo crear la pieza'); save.disabled = false; save.textContent = 'Crear pieza'; return; }
       const [y, m] = dt.value.split('-').map(Number);
       S.brand = brand.value; S.y = y; S.m = m;
@@ -810,7 +850,7 @@ function drawMedia(p) {
     canWrite ? h('div', { style: 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:center' },
       h('button', { class: 'btn', type: 'button', onclick: () => {
         const f = h('input', { type: 'file', accept: 'image/*', multiple: true });
-        f.onchange = async () => { const ids = await uploadImages([...f.files], p.brand); if (ids.length) upd({ images: [...(pieces.get(p.id)?.images || []), ...ids] }); };
+        f.onchange = async () => { const ids = await uploadImages([...f.files], p.brand); if (ids.length) { await upd({ images: [...(pieces.get(p.id)?.images || []), ...ids] }); event('stage', 'subió ' + ids.length + ' imagen' + (ids.length > 1 ? 'es' : '')); } };
         f.click();
       } }, icon('image'), imgs.length ? 'Agregar imagen' : 'Subir imagen'),
       imgs.length ? h('button', { class: 'btn ghost', type: 'button', onclick: () => upd({ images: imgs.slice(0, -1) }) }, icon('x'), 'Quitar la última') : null) : null);

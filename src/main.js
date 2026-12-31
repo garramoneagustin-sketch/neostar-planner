@@ -114,6 +114,45 @@ function monthPieces(brand, y, m) {
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.created_at || '').localeCompare(b.created_at || ''));
 }
 const nameOf = id => names[id] || 'Alguien';
+const firstName = n => (n || '').trim().split(/\s+/)[0];
+const memberList = () => Object.entries(names).map(([id, n]) => ({ id, n: n && n.includes('@') ? n.split('@')[0] : n })).filter(m => m.n);
+const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function mentionRe() {
+  const ns = memberList().map(m => m.n).sort((a, b) => b.length - a.length).map(escRe);
+  return ns.length ? new RegExp('@(' + ns.join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : null;
+}
+function mentionIds(text) {
+  const re = mentionRe(); if (!re) return [];
+  const ms = memberList(), out = new Set();
+  for (const m of text.matchAll(re)) { const f = ms.find(x => x.n.toLowerCase() === m[1].toLowerCase()); if (f && f.id !== me) out.add(f.id); }
+  return [...out];
+}
+function richText(text) {
+  const re = mentionRe(); if (!re) return [text];
+  const out = []; let last = 0;
+  for (const m of text.matchAll(re)) { out.push(text.slice(last, m.index), h('span', { class: 'mention', text: m[0] })); last = m.index + m[0].length; }
+  out.push(text.slice(last)); return out;
+}
+function attachMentions(ta) {
+  const pop = h('div', { class: 'mpop', hidden: true });
+  ta.after(pop);
+  const close = () => { pop.hidden = true; };
+  ta.addEventListener('input', () => {
+    const before = ta.value.slice(0, ta.selectionStart), m = before.match(/(^|\s)@([\p{L}\p{N}]*)$/u);
+    if (!m) { close(); return; }
+    const q = m[2].toLowerCase(), opts = memberList().filter(x => x.id !== me && x.n.toLowerCase().startsWith(q));
+    if (!opts.length) { close(); return; }
+    pop.replaceChildren(...opts.map(o => h('button', { type: 'button', class: 'mopt', text: '@' + o.n, onmousedown: e => {
+      e.preventDefault();
+      const start = ta.selectionStart - m[2].length - 1;
+      ta.value = ta.value.slice(0, start) + '@' + o.n + ' ' + ta.value.slice(ta.selectionStart);
+      ta.selectionStart = ta.selectionEnd = start + o.n.length + 2; close(); ta.focus();
+    } })));
+    pop.hidden = false;
+  });
+  ta.addEventListener('blur', () => setTimeout(close, 120));
+  ta.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+}
 const initial = id => (nameOf(id) || '?').trim().charAt(0).toUpperCase() || '?';
 
 /* ------------------------------------------------------------------ */
@@ -279,7 +318,7 @@ function startApp() {
   loadNames();
   loadPieces();
   loadNotes();
-  loadCCounts(); loadNews();
+  loadNames(); loadCCounts(); loadNews();
   const sPieces = debounce(loadPieces, 250), sNotes = debounce(loadNotes, 250);
   const sComments = debounce(() => { loadCCounts(); loadNews(); if (S.open) loadComments(S.open); }, 250);
   channel = supabase.channel('planner-live')
@@ -391,17 +430,28 @@ const newsKind = c => c.kind === 'approve' ? 'aprobada' : c.kind === 'change' ? 
   : (c.images && c.images.length) || /^(subió|creó la pieza)/.test(c.text || '') ? 'archivos'
   : c.kind === 'stage' && /^movió la pieza|^volvió la pieza/.test(c.text || '') ? 'estados' : c.kind === 'comment' ? 'comentarios' : 'otros';
 async function loadNews() {
-  const { data, error } = await supabase.from('planner_comments').select('id,piece_id,kind,text,images,author_id,created_at').order('created_at', { ascending: false }).limit(150);
+  const { data, error } = await supabase.from('planner_comments').select('id,piece_id,kind,text,images,author_id,created_at,mentions').order('created_at', { ascending: false }).limit(150);
   if (error) return;
-  news = data; await needNames(data.map(c => c.author_id)); syncNews();
+  const old = new Set(news.map(c => c.id)), first = !news.length;
+  news = data;
+  if (!first) data.filter(c => !old.has(c.id) && (c.mentions || []).includes(me)).forEach(c => browserNotify(c)); await needNames(data.map(c => c.author_id)); syncNews();
 }
 const newsUnread = () => { let seen = ''; try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (e) {} return news.filter(c => c.created_at > seen && c.author_id !== me && pieces.get(c.piece_id) && !pieces.get(c.piece_id).deleted_at).length; };
 function syncNews() {
   const b = $('#newsBtn'); if (!b) return;
   const n = newsUnread();
   b.replaceChildren(icon('chat'), ' Novedades', n ? h('span', { class: 'nbadge', text: n > 99 ? '99+' : n }) : '');
+  const mn = news.filter(c => (c.mentions || []).includes(me) && c.created_at > (localStorage.getItem(NEWS_KEY) || '')).length;
+  document.title = (mn ? '(' + mn + ') ' : '') + document.title.replace(/^\(\d+\)\s*/, '');
 }
-const NEWS_F = [['todo', 'Todo'], ['archivos', 'Archivos'], ['estados', 'Estados'], ['aprobada', 'Aprobadas'], ['cambios', 'Cambios pedidos'], ['comentarios', 'Comentarios']];
+function browserNotify(c) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const pc = pieces.get(c.piece_id);
+    new Notification(nameOf(c.author_id) + ' te mencionó', { body: (pc && pc.title ? pc.title + ': ' : '') + (c.text || '').slice(0, 140), icon: '/icon-192.png', tag: c.id });
+  } catch (e) {}
+}
+const NEWS_F = [['todo', 'Todo'], ['menciones', 'Menciones'], ['archivos', 'Archivos'], ['estados', 'Estados'], ['aprobada', 'Aprobadas'], ['cambios', 'Cambios pedidos'], ['comentarios', 'Comentarios']];
 const NEWS_LBL = { archivos: 'Archivos', estados: 'Estado', aprobada: 'Aprobada', cambios: 'Cambios pedidos', comentarios: 'Comentario', otros: 'Edición' };
 function openNews() {
   let seen = ''; try { seen = localStorage.getItem(NEWS_KEY) || ''; } catch (e) {}
@@ -410,16 +460,17 @@ function openNews() {
   let close;
   const draw = () => {
     bar.replaceChildren(...NEWS_F.map(([k, t]) => h('button', { type: 'button', class: 'nf' + (f === k ? ' on' : ''), text: t, onclick: () => { f = k; draw(); } })));
-    const rows = news.filter(c => { const p = pieces.get(c.piece_id); return p && !p.deleted_at && (f === 'todo' || newsKind(c) === f); }).slice(0, 60);
+    const rows = news.filter(c => { const p = pieces.get(c.piece_id); return p && !p.deleted_at && (f === 'todo' || (f === 'menciones' ? (c.mentions || []).includes(me) : newsKind(c) === f)); }).slice(0, 60);
     list.replaceChildren(...(rows.length ? rows.map(c => {
       const p = pieces.get(c.piece_id), k = newsKind(c), fresh = c.created_at > seen && c.author_id !== me;
       return h('button', { class: 'prow' + (fresh ? ' fresh' : ''), type: 'button', onclick: () => { close(); S.brand = p.brand; if (p.date) { const [y, m] = p.date.split('-').map(Number); S.y = y; S.m = m; } go(); openPiece(p.id); } },
         h('div', { style: 'min-width:0;flex:1;text-align:left' },
-          h('div', {}, h('span', { class: 'ntag n-' + k, text: NEWS_LBL[k] }), h('b', { text: ' ' + nameOf(c.author_id) }), ' ' + (c.text || (c.images && c.images.length ? 'adjuntó ' + c.images.length + ' imagen(es)' : ''))),
+          h('div', {}, (c.mentions || []).includes(me) ? h('span', { class: 'ntag n-mencion', text: 'Te mencionó' }) : h('span', { class: 'ntag n-' + k, text: NEWS_LBL[k] }), h('b', { text: ' ' + nameOf(c.author_id) }), ' ' + (c.text || (c.images && c.images.length ? 'adjuntó ' + c.images.length + ' imagen(es)' : ''))),
           h('div', { class: 'psub', text: (p.title || 'Pieza') + ' · ' + brandName(p.brand) + ' · ' + lblTime(c.created_at) })));
     }) : [h('p', { style: 'color:var(--muted);margin:0', text: 'No hay novedades en esta categoría.' })]));
   };
-  box.append(bar, list); draw();
+  const perm = ('Notification' in window && Notification.permission === 'default') ? h('button', { class: 'btn', type: 'button', style: 'margin-bottom:12px', text: 'Activar avisos del navegador cuando me mencionen', onclick: async () => { try { await Notification.requestPermission(); } catch (e) {} perm.remove(); } }) : null;
+  box.append(...(perm ? [perm] : []), bar, list); draw();
   close = modal('Novedades', box, cl => [h('button', { class: 'btn ghost', type: 'button', text: 'Cerrar', onclick: cl })]);
   try { localStorage.setItem(NEWS_KEY, new Date().toISOString()); } catch (e) {}
   syncNews();
@@ -616,7 +667,7 @@ function comment(c) {
     h('div', { style: 'min-width:0' },
       h('div', {}, h('span', { class: 'who', text: nameOf(c.author_id) }), h('span', { class: 'when', text: lblTime(c.created_at) }),
         c.kind === 'change' ? h('span', { class: 'pill cambios', style: 'margin-left:8px', text: 'Pidió cambios' }) : null),
-      c.text ? h('p', { class: 'txt', text: c.text }) : null,
+      c.text ? h('p', { class: 'txt' }, ...richText(c.text)) : null,
       c.images && c.images.length ? h('div', { class: 'imgs' }, c.images.map(i => h('img', { src: imgUrl(i), alt: 'Imagen adjunta' }))) : null));
 }
 
@@ -767,7 +818,8 @@ function buildDetail(id) {
   D.chg = h('button', { class: 'btn', type: 'button', style: 'flex:1', onclick: askChanges }, icon('chat'), 'Pedir cambios');
   D.undo = h('button', { class: 'btn ghost', type: 'button', onclick: backToPending }, icon('undo'), 'Volver a pendiente');
   D.list = h('div');
-  D.txt = h('textarea', { class: 'f', id: 'd-comment', placeholder: 'Escribir un comentario…', style: 'min-height:70px' });
+  D.txt = h('textarea', { class: 'f', id: 'd-comment', placeholder: 'Escribir un comentario… (con @ mencionás a alguien y le llega el aviso)', style: 'min-height:70px' });
+  setTimeout(() => attachMentions(D.txt), 0);
   D.pics = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' });
   D.pending = [];
   D.file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => { const ids = await uploadImages([...D.file.files], p.brand); D.file.value = ''; D.pending.push(...ids); drawPics(); } });
@@ -946,8 +998,8 @@ async function toggleCopyOk() {
   await upd({ copy_ok: true, copy_ok_by: me, copy_ok_at: new Date().toISOString() });
   await event('stage', 'marcó COPY OK: el copy está listo para programar');
 }
-async function event(kind, text, images) {
-  const { error } = await supabase.from('planner_comments').insert({ piece_id: S.open, kind, text: text || '', images: images || [], author_id: me });
+async function event(kind, text, images, mentions) {
+  const { error } = await supabase.from('planner_comments').insert({ piece_id: S.open, kind, text: text || '', images: images || [], author_id: me, mentions: mentions || [] });
   if (error) fail(error); else loadComments(S.open);
 }
 async function setStage(n) {
@@ -977,7 +1029,7 @@ async function sendComment() {
   if (!text && !D.pending.length) return;
   D.send.disabled = true;
   const imgs = D.pending.slice();
-  await event('comment', text, imgs);
+  await event('comment', text, imgs, mentionIds(text));
   D.txt.value = ''; D.pending = []; drawPics();
   D.send.disabled = !canWrite;
 }

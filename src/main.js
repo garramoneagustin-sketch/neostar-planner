@@ -36,7 +36,9 @@ const IC = {
   trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 010 12"/>',
-  out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>'
+  out: '<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'
 };
 
 /* ------------------------------------------------------------------ */
@@ -273,7 +275,7 @@ const APP_HTML = `
       <span class="sep"></span>
       <span class="app-name">Planner de contenido</span>
     </div>
-    <div class="who-box"><span id="whoName"></span><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></div>
+    <div class="who-box"><span id="whoName"></span><button id="themeBtn" type="button"></button><button id="outBtn" type="button" aria-label="Cerrar sesión" title="Cerrar sesión"></button></div>
   </div>
   <div class="sub-row">
     <div class="accts" id="accts" role="tablist" aria-label="Cuenta"></div>
@@ -340,6 +342,11 @@ function buildHeader() {
   $('#todayBtn').append(icon('cal'), ' Hoy');
   $('#newBtn').append(icon('plus'), ' Nueva pieza');
   $('#trashBtn').onclick = openTrash; syncTrash(); $('#newsBtn').onclick = openNews;
+  const themeBtn = $('#themeBtn');
+  const paintTheme = () => { const l = document.documentElement.dataset.theme === 'light'; themeBtn.replaceChildren(icon(l ? 'moon' : 'sun')); themeBtn.title = themeBtn.ariaLabel = l ? 'Pasar a modo oscuro' : 'Pasar a modo claro'; const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = l ? '#ffffff' : '#141416'; };
+  themeBtn.style.cssText = 'width:40px;padding:0;justify-content:center';
+  themeBtn.onclick = () => { const l = document.documentElement.dataset.theme !== 'light'; document.documentElement.dataset.theme = l ? 'light' : 'dark'; try { localStorage.setItem('planner_theme', l ? 'light' : 'dark'); } catch (e) {} paintTheme(); };
+  paintTheme();
   $('#outBtn').append(icon('out'));
   $('#outBtn').style.cssText = 'width:40px;padding:0;justify-content:center';
   $('#whoName').textContent = (profile && (profile.full_name || profile.email)) || '';

@@ -437,7 +437,7 @@ const newsKind = c => c.kind === 'approve' ? 'aprobada' : c.kind === 'change' ? 
   : (c.images && c.images.length) || /^(subió|creó la pieza)/.test(c.text || '') ? 'archivos'
   : c.kind === 'stage' && /^movió la pieza|^volvió la pieza/.test(c.text || '') ? 'estados' : c.kind === 'comment' ? 'comentarios' : 'otros';
 async function loadNews() {
-  const { data, error } = await supabase.from('planner_comments').select('id,piece_id,kind,text,images,author_id,created_at,mentions').order('created_at', { ascending: false }).limit(150);
+  const { data, error } = await supabase.from('planner_comments').select('id,piece_id,kind,text,images,author_id,created_at,mentions,edited_at').order('created_at', { ascending: false }).limit(150);
   if (error) return;
   const old = new Set(news.map(c => c.id)), first = !news.length;
   news = data;
@@ -513,7 +513,7 @@ async function openList(kind) {
       (p.images || []).length > 1 ? h('div', { class: 'imgs' }, p.images.slice(1).map(i => h('img', { src: imgUrl(i), alt: '' }))) : null,
       p.caption ? h('p', { class: 'txt', style: 'white-space:pre-wrap', text: p.caption }) : (p.idea ? h('p', { class: 'txt', style: 'white-space:pre-wrap;color:var(--muted)', text: p.idea }) : null),
       h('h4', { style: 'margin:14px 0 8px', text: 'Cambios pedidos y comentarios' }),
-      ...((cm[p.id] || []).length ? cm[p.id].map(comment) : [h('p', { style: 'color:var(--muted);margin:0', text: 'Sin comentarios.' })]));
+      ...((cm[p.id] || []).length ? cm[p.id].map(c => comment(c)) : [h('p', { style: 'color:var(--muted);margin:0', text: 'Sin comentarios.' })]));
   };
   showList();
   modal(LISTT[kind] + ' (' + l.length + ')', box, close => [
@@ -668,14 +668,41 @@ async function postNote() {
   if (error) fail(error); else { ta.value = ''; loadNotes(); }
   b.disabled = !canWrite;
 }
-function comment(c) {
+function comment(c, act) {
   const ev = c.kind && c.kind !== 'comment' && c.kind !== 'change';
+  const txt = h('div', { style: 'min-width:0' });
+  const isMine = c.author_id === me && !ev, isAdmin = profile && profile.role === 'admin';
+  const canDel = act && canWrite && !ev && (isMine || isAdmin), canEdit = act && canWrite && isMine;
+  const body = () => txt.replaceChildren(
+    c.text ? h('p', { class: 'txt' }, ...richText(c.text)) : null,
+    c.edited_at ? h('span', { class: 'when', text: '(editado)' }) : null,
+    c.images && c.images.length ? h('div', { class: 'imgs' }, c.images.map(i => h('img', { src: imgUrl(i), alt: 'Imagen adjunta' }))) : null);
+  const edit = () => {
+    const ta = h('textarea', { class: 'f', style: 'min-height:64px;width:100%', maxlength: '4000' }); ta.value = c.text || '';
+    const save = h('button', { class: 'btn pri', type: 'button', text: 'Guardar', onclick: async () => {
+      const v = ta.value.trim(); if (!v && !(c.images && c.images.length)) { toast('El comentario no puede quedar vacío.'); return; }
+      save.disabled = true;
+      const { error } = await supabase.from('planner_comments').update({ text: v, mentions: mentionIds(v) }).eq('id', c.id);
+      if (error) { fail(error, 'No se pudo editar el comentario'); save.disabled = false; return; }
+      toast('Comentario editado.'); if (S.open) loadComments(S.open); loadNews();
+    } });
+    txt.replaceChildren(ta, h('div', { style: 'display:flex;gap:8px;margin-top:6px' }, save, h('button', { class: 'btn ghost', type: 'button', text: 'Cancelar', onclick: body })));
+    attachMentions(ta); ta.focus();
+  };
+  const del = () => confirmBox('Eliminar comentario', 'Se borra este comentario. No se puede deshacer.', 'Eliminar', async () => {
+    const { error } = await supabase.from('planner_comments').delete().eq('id', c.id);
+    if (error) { fail(error, 'No se pudo eliminar el comentario'); return; }
+    toast('Comentario eliminado.'); if (S.open) loadComments(S.open); loadCCounts(); loadNews();
+  });
+  const tools = (canEdit || canDel) ? h('span', { class: 'cm-act' },
+    canEdit ? h('button', { type: 'button', class: 'cm-b', title: 'Editar comentario', onclick: edit, text: 'Editar' }) : null,
+    canDel ? h('button', { type: 'button', class: 'cm-b', title: 'Eliminar comentario', onclick: del, text: 'Eliminar' }) : null) : null;
+  body();
   return h('div', { class: 'cm' + (ev ? ' ev' : '') }, h('div', { class: 'av', text: initial(c.author_id) }),
-    h('div', { style: 'min-width:0' },
+    h('div', { style: 'min-width:0;flex:1' },
       h('div', {}, h('span', { class: 'who', text: nameOf(c.author_id) }), h('span', { class: 'when', text: lblTime(c.created_at) }),
-        c.kind === 'change' ? h('span', { class: 'pill cambios', style: 'margin-left:8px', text: 'Pidió cambios' }) : null),
-      c.text ? h('p', { class: 'txt' }, ...richText(c.text)) : null,
-      c.images && c.images.length ? h('div', { class: 'imgs' }, c.images.map(i => h('img', { src: imgUrl(i), alt: 'Imagen adjunta' }))) : null));
+        c.kind === 'change' ? h('span', { class: 'pill cambios', style: 'margin-left:8px', text: 'Pidió cambios' }) : null, tools),
+      txt));
 }
 
 /* ------------------------------------------------------------------ */
@@ -917,10 +944,10 @@ function drawMedia(p) {
 function renderComments() {
   if (!D.list || !S.open) return;
   const cm = comments.filter(c => c.kind === 'comment' || c.kind === 'change'), ev = comments.filter(c => !(c.kind === 'comment' || c.kind === 'change'));
-  D.list.replaceChildren(...(cm.length ? cm.map(comment) : [h('p', { style: 'color:var(--muted);margin:0 0 10px', text: 'Todavía no hay comentarios.' })]));
+  D.list.replaceChildren(...(cm.length ? cm.map(c => comment(c, true)) : [h('p', { style: 'color:var(--muted);margin:0 0 10px', text: 'Todavía no hay comentarios.' })]));
   D.hist.hidden = !ev.length;
   D.hist.querySelector('summary').textContent = 'Historial de movimientos (' + ev.length + ')';
-  D.hist.querySelector('.histl').replaceChildren(...ev.slice().reverse().map(comment));
+  D.hist.querySelector('.histl').replaceChildren(...ev.slice().reverse().map(c => comment(c)));
 }
 
 /* ---- acciones sobre una pieza ---- */

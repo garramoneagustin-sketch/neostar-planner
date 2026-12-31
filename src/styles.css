@@ -190,3 +190,7 @@ html[data-theme=light] .stg-dot.done{background:rgba(0,0,0,.06)}
 html[data-theme=light] .mopt:hover{background:rgba(0,0,0,.06)}
 html[data-theme=light] .sw.on{border-color:#1b1a18}
 html[data-theme=light] .accts button:hover{background:var(--panel2)}
+
+.cm-act{margin-left:10px;display:inline-flex;gap:4px}
+.cm-b{border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 6px;cursor:pointer;text-decoration:underline}
+.cm-b:hover{color:var(--text)}

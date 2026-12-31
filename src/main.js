@@ -22,6 +22,7 @@ const CATS = ['Marca','Producto','Oferta','Plan de ahorro','Usados','Postventa',
 const STATUS = { pendiente: 'Pendiente', aprobada: 'Aprobada', cambios: 'Cambios pedidos' };
 const PH = ['#bef24f','#ffd02b','#ffb066','#ff8f6b','#8fd8cc','#bba9ff'];
 const BUCKET = 'planner-media';
+const colorOf = p => p.color || PH[hashN(p.id) % PH.length];
 const IC = {
   grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
@@ -396,7 +397,7 @@ async function openList(kind) {
     await needNames((data || []).map(c => c.author_id));
   }
   const brandName = b => (BRANDS.find(x => x[0] === b) || [, b])[1];
-  const thumb = p => { const t = h('div', { class: 'lthumb', style: 'background:' + PH[hashN(p.id) % PH.length] }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' })); return t; };
+  const thumb = p => { const t = h('div', { class: 'lthumb', style: 'background:' + colorOf(p) }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' })); return t; };
   const showList = () => box.replaceChildren(l.length ? h('div', { class: 'plist' }, l.map(p => {
     const last = (cm[p.id] || []).slice(-1)[0];
     return h('button', { class: 'prow', type: 'button', onclick: () => showOne(p) }, thumb(p),
@@ -423,7 +424,7 @@ async function openList(kind) {
     h('button', { class: 'btn pri', type: 'button', text: 'Abrir pieza', onclick: () => { const cur = box.querySelector('.pone'); const id = cur && cur.dataset.id; if (id) { close(); openPiece(id); } else toast('Elegí una pieza de la lista.'); } })]);
 }
 function tile(p, i) {
-  const t = h('div', { class: 'tile', style: 'background:' + PH[hashN(p.id) % PH.length] });
+  const t = h('div', { class: 'tile', style: 'background:' + colorOf(p) });
   if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: p.title || 'Pieza', loading: 'lazy' }));
   else t.append(p.title || 'Pieza ' + (i + 1));
   return t;
@@ -695,7 +696,11 @@ function buildDetail(id) {
   const list = curPieces(), i = list.findIndex(x => x.id === id);
   const nav = d => { const t = list[i + d]; if (t) { S.open = t.id; buildDetail(t.id); comments = []; loadComments(t.id); window.scrollTo(0, 0); } };
   D.media = h('div', { style: 'min-width:0' });
-  D.tags = h('div', { class: 'meta', style: 'margin:0' });
+  D.tags = h('div', { class: 'meta', style: 'margin:0;align-items:center' });
+  const sel = (label, onch) => h('select', { class: 'f', 'aria-label': label, title: label, style: 'width:auto;padding:4px 8px', onchange: onch });
+  D.selType = sel('Tipo de contenido', () => { const q = pieces.get(S.open); if (!q) return; const t = D.selType.value; if (t === (q.type || 'feed')) return; const f = FORMATS[t][0]; upd({ type: t, format: f }); event('stage', 'cambió el tipo de contenido a ' + (t === 'story' ? 'Story' : 'Feed') + ' · ' + f); });
+  D.selFmt = sel('Formato', () => { const q = pieces.get(S.open); if (!q || D.selFmt.value === q.format) return; const f = D.selFmt.value; upd({ format: f }); event('stage', 'cambió el formato a ' + f); });
+  D.selCat = sel('Categoría', () => { const q = pieces.get(S.open); if (!q || D.selCat.value === (q.category || '')) return; const c = D.selCat.value; upd({ category: c }); event('stage', 'cambió la categoría a ' + (c || 'sin categoría')); });
   D.pill = h('span', { class: 'pill' });
   D.date = h('input', { class: 'f', type: 'date', id: 'd-date', style: 'width:auto;padding:6px 10px', onchange: () => D.date.value && upd({ date: D.date.value }) });
   D.title = h('input', { class: 'f', type: 'text', id: 'd-title', maxlength: '120', 'aria-label': 'Título', style: 'font-weight:700;font-size:17px', onchange: () => D.title.value.trim() && upd({ title: D.title.value.trim() }) });
@@ -760,7 +765,13 @@ function refreshDetail() {
   const p = pieces.get(S.open);
   if (!p) { if (S.open) closeDetail(); return; }
   const w = canWrite, st = p.status || 'pendiente', sg = p.stage || 0;
-  D.tags.replaceChildren(h('span', { class: 'tag', text: p.format || '' }), h('span', { class: 'tag', text: brandName(p.brand) }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null);
+  if (w) {
+    const t = p.type || 'feed';
+    D.selType.replaceChildren(h('option', { value: 'feed', text: 'Feed', selected: t === 'feed' }), h('option', { value: 'story', text: 'Story', selected: t === 'story' }));
+    D.selFmt.replaceChildren(...[...new Set([...FORMATS[t], p.format].filter(Boolean))].map(f => h('option', { value: f, text: f, selected: f === p.format })));
+    D.selCat.replaceChildren(h('option', { value: '', text: 'Sin categoría', selected: !p.category }), ...CATS.map(c => h('option', { value: c, text: c, selected: c === p.category })));
+    if (!D.tags.contains(document.activeElement)) D.tags.replaceChildren(D.selType, D.selFmt, D.selCat, h('span', { class: 'tag', text: brandName(p.brand) }));
+  } else D.tags.replaceChildren(h('span', { class: 'tag', text: p.format || '' }), h('span', { class: 'tag', text: brandName(p.brand) }), p.category ? h('span', { class: 'tag cat', text: p.category }) : null);
   D.pill.className = 'pill ' + st; D.pill.textContent = STATUS[st];
   const set = (el, v) => { if (document.activeElement !== el && el.value !== v) el.value = v; };
   set(D.date, p.date || ''); set(D.title, p.title || ''); set(D.cap, p.caption || ''); set(D.idea, p.idea || '');
@@ -784,15 +795,18 @@ function refreshDetail() {
   D.msg.textContent = STAGE_MSG[sg];
   D.ok.disabled = !w || st === 'aprobada'; D.chg.disabled = !w; D.undo.hidden = !w || st === 'pendiente';
   D.next.hidden = !w; D.txt.disabled = !w; D.send.disabled = !w; D.attach.hidden = !w; D.del.hidden = !w;
-  const key = JSON.stringify([p.images || [], p.id, p.title, p.type, w]);
+  const key = JSON.stringify([p.images || [], p.id, p.title, p.type, w, p.color]);
   if (key !== D.mediaKey) { D.mediaKey = key; drawMedia(p); }
 }
 function drawMedia(p) {
   const imgs = p.images || [];
-  const main = h('div', { class: 'tile', style: 'aspect-ratio:' + (p.type === 'story' ? '9/16' : '1/1') + ';background:' + PH[hashN(p.id) % PH.length] + ';font-size:20px;max-height:640px;margin:0 auto;width:100%' },
-    imgs[0] ? h('img', { src: imgUrl(imgs[0]), alt: p.title || 'Pieza' }) : (p.title || 'Pieza'));
+  const main = h('div', { class: 'tile', style: 'aspect-ratio:' + (p.type === 'story' ? '9/16' : '1/1') + ';background:' + colorOf(p) + ';font-size:20px;max-height:640px;margin:0 auto;width:100%' },
+    imgs[0] ? h('img', { src: imgUrl(imgs[0]), alt: p.title || 'Pieza' }) : (canWrite
+      ? h('div', { contenteditable: 'plaintext-only', role: 'textbox', 'aria-label': 'Título de la pieza (editable)', title: 'Tocá para editar el título', style: 'outline:none;width:100%;cursor:text;border-radius:8px;padding:4px', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }, onblur: e => { const v = e.target.textContent.trim().slice(0, 120); const q = pieces.get(p.id); if (v && q && v !== q.title) upd({ title: v }); else e.target.textContent = (q && q.title) || 'Pieza'; }, text: p.title || 'Pieza' })
+      : (p.title || 'Pieza')));
   D.media.replaceChildren(main,
     imgs.length > 1 ? h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' }, imgs.slice(1).map(path => h('img', { src: imgUrl(path), alt: 'Imagen adicional', style: 'width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--line)' }))) : null,
+    canWrite && !imgs[0] ? h('div', { class: 'swatches', role: 'group', 'aria-label': 'Color del cuadro' }, PH.map(c => h('button', { type: 'button', class: 'sw' + (colorOf(p) === c ? ' on' : ''), style: 'background:' + c, title: 'Cambiar color', 'aria-label': 'Color ' + c, onclick: () => upd({ color: c }) }))) : null,
     canWrite ? h('div', { style: 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;justify-content:center' },
       h('button', { class: 'btn', type: 'button', onclick: () => {
         const f = h('input', { type: 'file', accept: 'image/*', multiple: true });
@@ -944,7 +958,7 @@ function openTrash() {
   const draw = () => {
     const l = [...pieces.values()].filter(p => p.deleted_at).sort((a, b) => b.deleted_at.localeCompare(a.deleted_at));
     box.replaceChildren(l.length ? h('div', { class: 'plist' }, l.map(p => {
-      const t = h('div', { class: 'lthumb', style: 'background:' + PH[hashN(p.id) % PH.length] }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' }));
+      const t = h('div', { class: 'lthumb', style: 'background:' + colorOf(p) }); if (p.images && p.images[0]) t.append(h('img', { src: imgUrl(p.images[0]), alt: '', loading: 'lazy' }));
       return h('div', { class: 'prow', style: 'cursor:default' }, t,
         h('div', { style: 'min-width:0;flex:1' }, h('b', { text: p.title || 'Pieza' }),
           h('div', { class: 'psub', text: brandName(p.brand) + ' · ' + lblDateLong(p.date) + ' · eliminada por ' + nameOf(p.deleted_by) + ' el ' + new Date(p.deleted_at).toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) })),

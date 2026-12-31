@@ -148,3 +148,7 @@ body.dnd,body.dnd *{cursor:grabbing!important;user-select:none!important}
 .hist{border-top:1px solid var(--line);padding-top:10px}
 .hist summary{cursor:pointer;color:var(--muted);font-size:13px;font-weight:600}
 .histl{max-height:260px;overflow:auto;margin-top:6px}
+
+.swatches{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
+.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent,#d7222e)}
